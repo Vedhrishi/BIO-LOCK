@@ -26,3 +26,6 @@ research/data/
 research/*.npy
 research/*.npz
 research/*.png
+
+# per-image scores on CelebA-Spoof: derived from a dataset that may not be redistributed
+results/benchmark_pad_scores.json

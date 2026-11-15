@@ -3,7 +3,9 @@
   "kind": "SIMULATION",
   "split": "dev",
   "seed": 0,
-  "version": "10.0",
+  "version": "11.0",
+  "matcher": "lbph",
+  "threshold": 35.0,
   "opencv": "4.10.0",
   "numpy": "2.5.4",
   "fps": 30.0,
@@ -35,6 +37,7 @@
    "liveness_timeout_s": 45,
    "match_frames": 15,
    "match_timeout_s": 15,
+   "matcher": "lbph",
    "max_attempts": 5,
    "min_conf": 35.0,
    "min_face_px": 80,
@@ -42,13 +45,14 @@
    "motion_thresh": 0.009,
    "process_every": 2,
    "roi_size": 100,
+   "sface_min_conf": 55.0,
    "tmpl_c_hi": 0.649,
    "tmpl_c_lo": -0.083,
    "w_hist": 0.0,
    "w_lbph": 1.0,
    "w_template": 0.0
   },
-  "seconds": 413.5
+  "seconds": 669.8
  },
  "calibration": {
   "photos": {

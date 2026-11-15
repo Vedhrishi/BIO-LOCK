@@ -1,0 +1,5 @@
+Olivetti / ORL (controlled): 18 identities, usable 90.5% | EER 0.00% AUC 1.0000 TAR@1%FAR 100.0% | at T=55: FAR 0.00% [0.00-0.00]  FRR 0.0% [0.0-0.0] | rule T 50 (14s)
+    median of 5: EER 0.00%  FAR 0.00%  FRR 0.0%
+LFW (unconstrained): 31 identities, usable 97.9% | EER 0.47% AUC 0.9970 TAR@1%FAR 99.6% | at T=55: FAR 0.00% [0.00-0.00]  FRR 0.9% [0.2-1.7] | rule T 40 (51s)
+    median of 5: EER 0.00%  FAR 0.00%  FRR 0.0%
+saved (51s)

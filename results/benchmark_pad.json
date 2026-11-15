@@ -1,0 +1,207 @@
+{
+ "meta": {
+  "version": "11.0",
+  "opencv": "4.10.0",
+  "model": "antispoof_aenet.onnx",
+  "labels_in_protocol": 67170,
+  "images_available": 4339,
+  "subjects": 51,
+  "bpcer_target": 0.01,
+  "step": 0.05,
+  "note": "subset of the CelebA-Spoof intra-dataset test set; pretrained AENet, nothing trained",
+  "seconds": 377.8
+ },
+ "crops": {
+  "dataset_box": {
+   "dev": {
+    "threshold": 0.05,
+    "live": 556,
+    "live_rejected": 3,
+    "bpcer": 0.00539568345323741,
+    "bpcer_ci": [
+     0.001836647430519899,
+     0.015742610702494872
+    ],
+    "attacks": 1447,
+    "attacks_accepted": 32,
+    "apcer": 0.0221147201105736,
+    "apcer_ci": [
+     0.01570789583136038,
+     0.031052274265774966
+    ],
+    "acer": 0.013755201781905506,
+    "auc": 0.9991361437456807,
+    "eer": 0.008988455400158107,
+    "images": 2003,
+    "no_face": 0
+   },
+   "test": {
+    "threshold": 0.05,
+    "live": 495,
+    "live_rejected": 3,
+    "bpcer": 0.006060606060606061,
+    "bpcer_ci": [
+     0.0020632122201265806,
+     0.01766569571377468
+    ],
+    "attacks": 1841,
+    "attacks_accepted": 14,
+    "apcer": 0.0076045627376425855,
+    "apcer_ci": [
+     0.004535241571049555,
+     0.012724560029261279
+    ],
+    "acer": 0.006832584399124323,
+    "auc": 0.9995769756226031,
+    "eer": 0.006560992872779928,
+    "images": 2336,
+    "no_face": 0
+   },
+   "test_by_type": {
+    "photo": {
+     "attacks": 615,
+     "accepted": 13,
+     "apcer": 0.02113821138211382,
+     "apcer_ci": [
+      0.01239406762178552,
+      0.03582764210167198
+     ]
+    },
+    "upper body mask": {
+     "attacks": 256,
+     "accepted": 1,
+     "apcer": 0.00390625,
+     "apcer_ci": [
+      0.0006898644160236089,
+      0.02179152424537626
+     ]
+    },
+    "PC": {
+     "attacks": 141,
+     "accepted": 0,
+     "apcer": 0.0,
+     "apcer_ci": [
+      0.0,
+      0.026522766939884673
+     ]
+    },
+    "3D mask": {
+     "attacks": 829,
+     "accepted": 0,
+     "apcer": 0.0,
+     "apcer_ci": [
+      0.0,
+      0.004612641827689682
+     ]
+    }
+   }
+  },
+  "app_crop": {
+   "dev": {
+    "threshold": 0.05,
+    "live": 556,
+    "live_rejected": 3,
+    "bpcer": 0.00539568345323741,
+    "bpcer_ci": [
+     0.001836647430519899,
+     0.015742610702494872
+    ],
+    "attacks": 1433,
+    "attacks_accepted": 70,
+    "apcer": 0.04884856943475227,
+    "apcer_ci": [
+     0.03884413353654406,
+     0.061265440128360965
+    ],
+    "acer": 0.02712212644399484,
+    "auc": 0.9991892041147263,
+    "eer": 0.009032341468067667,
+    "images": 2003,
+    "no_face": 14
+   },
+   "test": {
+    "threshold": 0.05,
+    "live": 492,
+    "live_rejected": 6,
+    "bpcer": 0.012195121951219513,
+    "bpcer_ci": [
+     0.005600715825503349,
+     0.02634819689178378
+    ],
+    "attacks": 1824,
+    "attacks_accepted": 13,
+    "apcer": 0.00712719298245614,
+    "apcer_ci": [
+     0.004169876114811782,
+     0.01215626505628313
+    ],
+    "acer": 0.009661157466837825,
+    "auc": 0.9991475449293966,
+    "eer": 0.010289634146341445,
+    "images": 2336,
+    "no_face": 20
+   },
+   "test_by_type": {
+    "photo": {
+     "attacks": 615,
+     "accepted": 9,
+     "apcer": 0.014634146341463415,
+     "apcer_ci": [
+      0.0077177322988717,
+      0.02757659826972615
+     ]
+    },
+    "upper body mask": {
+     "attacks": 256,
+     "accepted": 4,
+     "apcer": 0.015625,
+     "apcer_ci": [
+      0.006092499659462421,
+      0.039479879820959504
+     ]
+    },
+    "PC": {
+     "attacks": 141,
+     "accepted": 0,
+     "apcer": 0.0,
+     "apcer_ci": [
+      0.0,
+      0.026522766939884673
+     ]
+    },
+    "3D mask": {
+     "attacks": 812,
+     "accepted": 0,
+     "apcer": 0.0,
+     "apcer_ci": [
+      4.3163877108410727e-19,
+      0.004708757190121218
+     ]
+    }
+   }
+  }
+ },
+ "selection": {
+  "rule": "smallest multiple of 0.05 rejecting at most 1 % of the live development images (application crop)",
+  "threshold": 0.05,
+  "dev_live_images": 556
+ },
+ "lfw_live": {
+  "photographs": 1166,
+  "no_face": 0,
+  "scored": 1166,
+  "rejected": 652,
+  "bpcer": 0.5591766723842195,
+  "bpcer_ci": [
+   0.5305305619132148,
+   0.5874341266394918
+  ],
+  "median_spoof_probability": 0.11558056521823276,
+  "quantiles": {
+   "50": 0.11558056521823276,
+   "90": 0.9983186168712637,
+   "95": 0.9997456205429429,
+   "99": 0.999978279749998
+  }
+ }
+}

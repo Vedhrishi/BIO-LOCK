@@ -1,5 +1,5 @@
-olivetti: 200 photographs staged (1s)
-lfw: 1857 photographs staged (3s)
+olivetti: 200 photographs staged (6s)
+lfw: 1857 photographs staged (25s)
 
 Presence measure (block-averaged frame difference in the face box, mean of 20 frames)  pct[1,5,50,95,99]
   static_n2      n= 234  [0.0008, 0.00089, 0.00175, 0.00327, 0.00413]
@@ -23,4 +23,4 @@ Blink evidence when the eye detector loses the eyes: change in the eye band, cha
   noise_dropouts     passes the shipped rule (ratio >= 2.5 and eye change >= 0.011): 0.000 (0 of 186)
   rules give {'motion_thresh': 0.009, 'blink_local_ratio': 2.5, 'blink_min_change': 0.011}; shipped {'motion_thresh': 0.009, 'blink_local_ratio': 2.5, 'blink_min_change': 0.011}; match: True
 
-Saved C:\Users\pasup\Downloads\BioLock\BioLock\results\liveness_calibration_dev.json  (413s)
+Saved R:\BioLock_v11_transfer\BioLock\results\liveness_calibration_dev.json  (670s)

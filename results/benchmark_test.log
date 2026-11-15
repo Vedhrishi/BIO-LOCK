@@ -1,14 +1,14 @@
-olivetti: 200 photographs in the test half, faces found in 90.5 %, both eyes in 87.8 % of those (3s)
-lfw: 1166 photographs in the test half, faces found in 98.1 %, both eyes in 70.5 % of those (14s)
-  scored olivetti seed 0: 18 enrolments (135s)
-  scored olivetti seed 1: 18 enrolments (135s)
-  scored olivetti seed 2: 18 enrolments (137s)
-  scored olivetti seed 3: 18 enrolments (139s)
-  scored olivetti seed 4: 18 enrolments (139s)
-  scored olivetti seed 5: 18 enrolments (139s)
-  scored lfw seed 0: 31 enrolments (234s)
-  scored lfw seed 1: 31 enrolments (237s)
-  scored lfw seed 2: 31 enrolments (311s)
+olivetti: 200 photographs in the test half, faces found in 90.5 %, both eyes in 87.8 % of those (6s)
+lfw: 1166 photographs in the test half, faces found in 98.1 %, both eyes in 70.5 % of those (28s)
+  scored olivetti seed 0: 18 enrolments (188s)
+  scored olivetti seed 1: 18 enrolments (189s)
+  scored olivetti seed 2: 18 enrolments (189s)
+  scored olivetti seed 3: 18 enrolments (189s)
+  scored olivetti seed 4: 18 enrolments (189s)
+  scored olivetti seed 5: 18 enrolments (191s)
+  scored lfw seed 0: 31 enrolments (455s)
+  scored lfw seed 1: 31 enrolments (459s)
+  scored lfw seed 2: 31 enrolments (459s)
 
 === Olivetti / ORL (controlled): 18 enrolled identities, 108 enrolments over the seeds ===
   gallery   decision  genuine impost.    EER    AUC TAR@1%FAR   FAR at T=35 [95% CI]        FRR at T [95% CI]
@@ -48,4 +48,4 @@ lfw: 1166 photographs in the test half, faces found in 98.1 %, both eyes in 70.5
     component alone: template correlation         EER  35.0%  AUC 0.713
   version-9 preprocessing + LBPH r=1, 8x8:  single EER  25.3% TAR@1%FAR  26.0%   median of 5: EER  15.1% TAR@1%FAR  48.8%
 
-Saved C:\Users\pasup\Downloads\BioLock\BioLock\results\benchmark_test.json  (312s)
+Saved R:\BioLock_v11_transfer\BioLock\results\benchmark_test.json  (461s)

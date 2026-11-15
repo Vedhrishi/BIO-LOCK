@@ -1,7 +1,30 @@
 # Project history
 
-Three stages: the original program (source lost), version 9 (rebuilt from a compiled build, one 2,000-line
-`main.py`), and version 10 (rewritten as the `biolock` package, with measured parameters).
+Four stages: the original program (source lost), version 9 (rebuilt from a compiled build, one 2,000-line
+`main.py`), version 10 (rewritten as the `biolock` package, with measured parameters), and version 11 (encrypted
+vault, face-embedding matcher).
+
+## Version 11: what changed and why
+
+| Area | Version 10 | Version 11 |
+|---|---|---|
+| Vault | Hidden folder; anyone who could read the drive could read the files | Encrypted while locked: every file sealed into `SecureVault.locked` (X25519, HKDF-SHA256, ChaCha20-Poly1305, names encrypted). Private key in key slots: a recovery code shown once (scrypt) and Windows DPAPI per PC and account |
+| Face match | LBPH on Tan-Triggs crops; on the LFW test half 18.4 % equal-error rate and about half of genuine photographs rejected at the threshold | YuNet landmarks + SFace embedding (OpenCV Zoo, used as published), cosine to the enrolment centroid, threshold 55 chosen on the development halves; LBPH stays selectable |
+| Template | LBP histograms, mean HOG descriptor, mean face (format 2) | 128-number embeddings (format 3); still a plain `.npz`, no images, no pickle |
+| Drives from version 10 | - | Opened with their LBPH enrolment; after the unlock the app offers to enrol again with the new matcher, which also starts encrypting the vault. The old template and key are restored if that fails |
+| Passive anti-spoofing | - | Optional pretrained network (AENet, weights released by the CelebA-Spoof authors, converted unchanged, not trained here). Its score is recorded for every verification; it does not decide unless `antispoof` is set to `enforce` |
+| Benchmarks | `experiments/benchmark.py` | plus `experiments/benchmark_deep.py` and `experiments/benchmark_pad.py`; `evaluate.py` runs them, the simulation with both matchers, and times both |
+
+Not done in version 11, and why:
+
+- **An anti-spoofing model trained for this project.** Only 3 of the 74 parts of the CelebA-Spoof archive were
+  available: enough to measure the authors' pretrained network on 4,339 test images, not enough to train
+  anything (about 650 training files). On that subset the pretrained network separates live from attack
+  images well, but it rejected more than half of the live photographs of another dataset (LFW), so it is
+  recorded and not enforced (`docs/RESULTS.md` section 7). No attack-detection rate is claimed for the
+  application.
+- **Live validation with volunteers.** Still the protocol in `docs/TESTING_GUIDE.md`; the only live data so far is
+  the owner's own six attempts with version 10.
 
 ## Version 10: what changed and why
 

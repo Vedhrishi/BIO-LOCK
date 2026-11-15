@@ -9,4 +9,4 @@ import os
 # hardware transforms. This has to be set before cv2 is imported anywhere.
 os.environ.setdefault('OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS', '0')
 
-__version__ = '10.0'
+__version__ = '11.0'

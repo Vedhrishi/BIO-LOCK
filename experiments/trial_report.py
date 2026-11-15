@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Turn the live-trial log into a dated evidence folder.
+
+    python experiments/trial_report.py [--csv logs/attempts.csv] [--out evidence/live_trials/<date>]
+                                       [--participants N] [--camera "..."] [--place "..."] [--notes "..."]
+
+The folder holds an untouched copy of the log, the summary tables (text and JSON), a report that states what
+was tried and when, and a manifest with the SHA-256 of every file, so that a reader can check that the tables
+come from that log and that the log was not altered afterwards.
+
+Nothing is filled in or estimated: the report contains what the log contains. Where the log falls short of the
+plan in docs/TESTING_GUIDE.md, section 4 (fewer than 30 trials of a kind, one day only, no attack trials), the report
+says so in its first section.
+"""
+import io
+import os
+import sys
+import json
+import shutil
+import hashlib
+import argparse
+import datetime
+import platform
+from contextlib import redirect_stdout
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+for p in (HERE, ROOT):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import summarize_live_logs as SL                    # noqa: E402
+from biolock import __version__                     # noqa: E402
+from biolock import metrics as M                    # noqa: E402
+
+MIN_TRIALS = 30         # per kind of trial, docs/TESTING_GUIDE.md section 4
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def shortfalls(trials, participants):
+    """What the log lacks compared with the plan, as sentences."""
+    out = []
+    counts = {k: sum(1 for r in trials if r['trial_label'] == k) for k in M.TRIAL_LABELS}
+    for k in M.TRIAL_LABELS:
+        if counts[k] == 0:
+            out.append(f'No `{k}` trials were recorded: nothing can be said about that case.')
+        elif counts[k] < MIN_TRIALS:
+            out.append(f'Only {counts[k]} `{k}` trials (the plan asks for at least {MIN_TRIALS}): the interval '
+                       f'around that rate is wide.')
+    days = sorted({r.get('timestamp', '')[:10] for r in trials if r.get('timestamp')})
+    if len(days) < 2:
+        out.append('All trials were made on one day; the plan asks for at least two.')
+    if participants is None:
+        out.append('The number of participants was not given (--participants); the log does not record it.')
+    elif participants < 4:
+        out.append(f'{participants} participant(s): rates from so few people do not describe users in general.')
+    versions = sorted({r.get('app_version', '') for r in trials})
+    if len(versions) > 1:
+        out.append(f'The trials were made with several application versions ({", ".join(versions)}).')
+    return out, counts, days
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[1])
+    ap.add_argument('--csv', default=os.path.join(ROOT, 'logs', 'attempts.csv'))
+    ap.add_argument('--out', default=None)
+    ap.add_argument('--participants', type=int, default=None, help='people who took part (enrolled and others)')
+    ap.add_argument('--camera', default='', help='camera model')
+    ap.add_argument('--place', default='', help='room and lighting')
+    ap.add_argument('--notes', default='', help='anything else a reader should know')
+    a = ap.parse_args()
+
+    rows = M.load_attempts(a.csv)
+    trials = [r for r in rows if r.get('trial_label') in M.TRIAL_LABELS and r.get('mode') != 'enrol']
+    if not trials:
+        print(f'No labelled trials in {a.csv}. Do the trials of docs/TESTING_GUIDE.md first (Testing mode on).')
+        return 1
+    now = datetime.datetime.now()
+    out = a.out or os.path.join(ROOT, 'evidence', 'live_trials', now.strftime('%Y-%m-%d_%H%M'))
+    if os.path.exists(out) and os.listdir(out):
+        print(f'{out} already holds files. An evidence folder is never overwritten: choose another --out.')
+        return 1
+    os.makedirs(out, exist_ok=True)
+
+    log_copy = os.path.join(out, 'attempts.csv')
+    shutil.copyfile(a.csv, log_copy)
+    buf = io.StringIO()
+    summary_json = os.path.join(out, 'summary.json')
+    argv = sys.argv
+    try:
+        sys.argv = ['summarize_live_logs.py', '--csv', log_copy, '--json', summary_json]
+        with redirect_stdout(buf):
+            SL.main()
+    finally:
+        sys.argv = argv
+    text = buf.getvalue().replace(log_copy, 'attempts.csv').replace(summary_json, 'summary.json')
+    with open(os.path.join(out, 'summary.txt'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+
+    missing, counts, days = shortfalls(trials, a.participants)
+    stamps = sorted(r['timestamp'] for r in trials if r.get('timestamp'))
+    versions = sorted({r.get('app_version', '') for r in trials})
+    matchers = sorted({r.get('matcher', '') or 'lbph' for r in trials})
+    cameras = sorted({r.get('camera', '') for r in trials if r.get('camera')})
+    lines = [
+        '# Live trials: report', '',
+        f'Generated {now.isoformat(timespec="minutes")} by `experiments/trial_report.py` from `attempts.csv` in this '
+        'folder. Every figure below is computed from that file; `MANIFEST.json` holds its SHA-256.', '',
+        '**These are new experiments.** They were carried out on the dates in the log, with the application version '
+        'named below. They are not the evaluation described in the manuscript as submitted and must not be presented '
+        'as such.', '',
+        '## 1. What was done', '',
+        f'- Trials: {len(trials)} labelled attempts, {stamps[0] if stamps else "?"} to {stamps[-1] if stamps else "?"} '
+        f'({len(days)} day(s): {", ".join(days)}).',
+        '- By kind: ' + ', '.join(f'{k} {counts[k]}' for k in M.TRIAL_LABELS) + '.',
+        f'- Application version(s): {", ".join(versions) or "?"}; matcher: {", ".join(matchers)}.',
+        f'- Participants: {a.participants if a.participants is not None else "not stated"}.',
+        f'- Camera: {a.camera or "; ".join(cameras) or "not stated"}.',
+        f'- Place and lighting: {a.place or "not stated"}.']
+    if a.notes:
+        lines.append(f'- Notes: {a.notes}')
+    lines += ['', '## 2. Limits of this data', '']
+    lines += [f'- {m}' for m in missing] or ['- The log meets the minimum numbers of the plan.']
+    lines += ['- Rates are given with 95 % Wilson intervals; with 30 trials, 0 errors still allows a true rate of '
+              'about 11 %.',
+              '', '## 3. Tables', '', '```', text.rstrip(), '```', '',
+              '## 4. Files', '',
+              '- `attempts.csv`: the log as written by the application, one row per attempt, unedited.',
+              '- `summary.txt`, `summary.json`: the tables above.',
+              '- `MANIFEST.json`: SHA-256 of each file, the tool version and the machine.',
+              '- Keep the signed consent forms and the session sheet (`docs/SESSION_SHEET.md`) with this folder; '
+              'they are not generated.', '']
+    with open(os.path.join(out, 'REPORT.md'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(lines))
+
+    names = ['attempts.csv', 'summary.txt', 'summary.json', 'REPORT.md']
+    manifest = {'generated': now.isoformat(timespec='seconds'), 'tool': 'experiments/trial_report.py',
+                'biolock_version': __version__, 'python': sys.version.split()[0], 'platform': platform.platform(),
+                'source_log': os.path.abspath(a.csv), 'trials': len(trials), 'by_label': counts, 'days': days,
+                'first_trial': stamps[0] if stamps else None, 'last_trial': stamps[-1] if stamps else None,
+                'participants': a.participants, 'camera': a.camera, 'place': a.place, 'notes': a.notes,
+                'shortfalls': missing,
+                'sha256': {n: sha256(os.path.join(out, n)) for n in names}}
+    with open(os.path.join(out, 'MANIFEST.json'), 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(manifest, f, indent=1)
+    print(f'{len(trials)} trials written to {out}')
+    for m in missing:
+        print('  note: ' + m)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

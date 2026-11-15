@@ -215,6 +215,8 @@ class WindowTests(H.TempDirCase, unittest.TestCase):
                    mock.patch.object(box, 'showinfo', side_effect=lambda *a, **k: self.shown.append(('info', a))),
                    mock.patch.object(box, 'showwarning', side_effect=lambda *a, **k: self.shown.append(('warn', a))),
                    mock.patch.object(box, 'showerror', side_effect=lambda *a, **k: self.shown.append(('error', a))),
+                   mock.patch.object(ui.App, 'show_recovery_code',
+                                     lambda app, code, kept: self.shown.append(('code', code))),
                    mock.patch.object(box, 'askyesno', return_value=True),
                    mock.patch.object(box, 'askyesnocancel', return_value=True)]
         for p in patches:
@@ -256,7 +258,8 @@ class WindowTests(H.TempDirCase, unittest.TestCase):
         self.assertEqual(r.outcome, S.OUT_ENROLLED, r.message)
         self.assertEqual(ctl.condition(), C.LOCKED)
         self.assertIn('locked', app.head.cget('text'))
-        self.assertEqual(self.shown[-1][0], 'info')
+        self.assertEqual(self.shown[-1][0], 'code')                         # the recovery code is shown once
+        self.assertRegex(self.shown[-1][1], r'^([A-Z2-9]{5}-){4}[A-Z2-9]{5}$')
         self.assertIsNotNone(app._photo)                                   # frames reached the video label
 
         r = self.run_attempt(H.STRANGER)
@@ -275,7 +278,7 @@ class WindowTests(H.TempDirCase, unittest.TestCase):
 
         app.lock()
         self.assertEqual(ctl.condition(), C.LOCKED)
-        self.assertTrue(winutil.is_hidden(ctl.store.vault_dir))
+        self.assertFalse(os.path.exists(os.path.join(ctl.store.vault_dir, 'x')))
         app.ctl.finalize(_accept())                                        # unlocked again ...
         app.refresh()
         app.quit()                                                         # ... closing locks (dialog answers Yes)
@@ -332,6 +335,33 @@ class WindowTests(H.TempDirCase, unittest.TestCase):
         app.v_light.set('dim')
         app._tags()
         self.assertEqual((ctl.testing, ctl.trial_label, ctl.lighting), (True, 'attack_photo', 'dim'))
+
+    def test_version_10_drive_is_offered_a_renewed_enrolment(self):
+        from biolock import deep
+        r = self.run_attempt(H.OWNER)
+        self.assertEqual(r.outcome, S.OUT_ENROLLED, r.message)
+        self.ctl.engine.upgrade_to = 'sface'               # as deep.make_engine marks an LBPH template
+        self.app.refresh()
+        self.assertFalse(self.app.b_upgrade.winfo_manager())          # not while locked
+        self.ctl.finalize(_accept())
+        self.app.refresh()
+        self.assertTrue(self.app.b_upgrade.winfo_manager())
+        self.assertIn('BioLock 10', self.app.placeholder.cget('text'))
+        if not deep.available():
+            return
+        self.who = H.OWNER
+        self.app.upgrade()
+        self.assertIsNotNone(self.app.worker)
+        self.assertIsInstance(self.app.worker.session.engine, deep.DeepEngine)
+        self.cap.session = self.app.worker.session
+        self.app.cancel()
+        deadline = time.time() + 20
+        while self.app.worker is not None and time.time() < deadline:
+            self.root.update()
+            time.sleep(0.005)
+        self.assertEqual(self.app.last_result.outcome, S.OUT_CANCEL)
+        self.assertTrue(self.ctl.unlocked)                             # cancelling changes nothing
+        self.assertTrue(self.ctl.upgrade_pending)
 
     def test_unusual_drive_states_only_offer_a_wipe(self):
         os.makedirs(self.ctl.store.vault_dir)
@@ -413,7 +443,7 @@ class StartUpTests(H.TempDirCase, unittest.TestCase):
             report = json.load(f)
         self.assertEqual(code, 0, report)
         self.assertTrue(report['ok'])
-        self.assertEqual(len(report['checks']), 7)
+        self.assertEqual(len(report['checks']), 10)
         self.assertFalse(report['frozen'])
 
 

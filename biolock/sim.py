@@ -37,7 +37,7 @@ class SimClock:
 
 
 def render(base, dx=0.0, dy=0.0, rot=0.0, zoom=1.0, size=(FRAME_H, FRAME_W)):
-    """Place `base` (grey image) in a frame: centred, then rotated / scaled / shifted. Borders are replicated."""
+    """Place `base` (grey or colour image) in a frame: centred, then rotated / scaled / shifted. Borders are replicated."""
     bh, bw = base.shape[:2]
     M = cv2.getRotationMatrix2D((bw / 2.0, bh / 2.0), rot, zoom)
     M[0, 2] += size[1] / 2.0 - bw / 2.0 + dx
@@ -186,7 +186,8 @@ class Actor:
         self._px = self._py = 0.0
         self._stage = None
         self._since = 0             # frames since the stage last changed
-        self._bank = [rng.normal(0.0, noise, (FRAME_H, FRAME_W)).astype(np.float32) for _ in range(6)] \
+        shape = (FRAME_H, FRAME_W) + self.base.shape[2:]          # grey or colour photograph
+        self._bank = [rng.normal(0.0, noise, shape).astype(np.float32) for _ in range(6)] \
             if noise > 0 else []
 
     def _noise(self, frame):

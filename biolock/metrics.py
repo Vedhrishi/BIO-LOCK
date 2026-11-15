@@ -30,14 +30,18 @@ except Exception:                                   # psutil is optional
 
 FIELDS = [
     'timestamp', 'app_version', 'mode', 'trial_label', 'outcome', 'failed_stage',
-    'score', 'live_score', 'lbph', 'hist', 'template', 'lbph_distance', 'match_frames',
+    'score', 'live_score', 'spoof_score', 'lbph', 'hist', 'template', 'lbph_distance', 'match_frames',
     'presence_pass', 'blink_pass', 'head_pass', 'liveness_pass', 'motion_avg', 'blinks',
     'blink_frames', 'eyes_seen_frames', 'dropouts_moved', 'dropouts_not_local', 'dropouts_length',
     'frames', 'faces_0', 'faces_1', 'faces_multi',
     'latency_ms', 'proc_ms', 'proc_ms_max', 'fps', 'cpu_percent', 'mem_mb',
-    'min_conf', 'w_lbph', 'w_hist', 'w_template', 'match_frames_cfg', 'motion_thresh', 'enrol_frames',
+    'matcher', 'min_conf', 'w_lbph', 'w_hist', 'w_template', 'match_frames_cfg', 'motion_thresh', 'enrol_frames',
     'lighting_condition', 'movement_condition', 'camera', 'counted', 'note',
 ]
+# The columns written by version 10 (no `matcher`: it only had LBPH). Such a file is upgraded in place.
+FIELDS_V10 = [f for f in FIELDS if f not in ('matcher', 'spoof_score')]
+# The columns before the passive anti-spoofing score was added.
+FIELDS_NO_SPOOF = [f for f in FIELDS if f != 'spoof_score']
 
 NEGATIVE_LABELS = ('impostor', 'attack_photo', 'attack_phone', 'attack_replay')
 TRIAL_LABELS = ('genuine',) + NEGATIVE_LABELS
@@ -84,7 +88,9 @@ class MetricsLogger:
                     header = next(csv.reader(f), [])
             except Exception:
                 header = []
-            if header != FIELDS:
+            if header in (FIELDS_V10, FIELDS_NO_SPOOF):
+                self._upgrade_v10(path)
+            elif header != FIELDS:
                 root, ext = os.path.splitext(path)
                 os.replace(path, f'{root}_legacy_{int(time.time())}{ext}')
         if not os.path.exists(path):
@@ -92,13 +98,36 @@ class MetricsLogger:
                 csv.DictWriter(f, fieldnames=FIELDS).writeheader()
         self._ready = True
 
+    @staticmethod
+    def _upgrade_v10(path):
+        """Add the columns that an older log lacks (`matcher`, `spoof_score`) without touching any other
+        value."""
+        with open(path, 'r', newline='', encoding='utf-8') as f:
+            rows = list(csv.DictReader(f))
+        for r in rows:
+            if 'matcher' not in r:
+                r['matcher'] = 'lbph' if str(r.get('app_version', '')).startswith('10.') else ''
+            r.setdefault('spoof_score', '')
+        tmp = path + '.tmp'
+        with open(tmp, 'w', newline='', encoding='utf-8') as f:
+            w = csv.DictWriter(f, fieldnames=FIELDS)
+            w.writeheader()
+            w.writerows(rows)
+        os.replace(tmp, path)
+
     def start_attempt(self):
         """Call when an attempt begins, so that cpu_percent covers just this attempt."""
         resource_usage()
 
     def log_result(self, result, cfg, trial_label='', lighting='', movement='', camera='', counted=None,
-                   note='', version=''):
-        """Append one attempt. `result` is a session.Result. Returns the row, or None if it could not be written."""
+                   note='', version='', matcher=None, threshold=None):
+        """Append one attempt. `result` is a session.Result; `matcher` and `threshold` are those of the engine
+        that made the decision (a drive enrolled by version 10 is verified with LBPH whatever the configuration
+        says). Returns the row, or None if it could not be written."""
+        if matcher is None:
+            matcher = cfg.get('matcher', 'lbph')
+        if threshold is None:
+            threshold = cfg['sface_min_conf'] if matcher == 'sface' else cfg['min_conf']
         cpu, mem = resource_usage()
         comp = result.components or {}
         rej = result.blink_rejects or {}
@@ -108,6 +137,7 @@ class MetricsLogger:
             'app_version': version, 'mode': result.mode,
             'trial_label': trial_label or '', 'outcome': result.outcome, 'failed_stage': result.failed_stage,
             'score': result.score, 'live_score': result.live_score,
+            'spoof_score': getattr(result, 'spoof_score', None),
             'lbph': comp.get('lbph'), 'hist': comp.get('hist'), 'template': comp.get('template'),
             'lbph_distance': comp.get('lbph_distance'), 'match_frames': result.match_frames,
             'presence_pass': result.passed['presence'], 'blink_pass': result.passed['blink'],
@@ -120,7 +150,7 @@ class MetricsLogger:
             'latency_ms': lat * 1000.0, 'proc_ms': result.proc_ms, 'proc_ms_max': result.proc_ms_max,
             'fps': (result.frames / lat) if lat > 0 else None,
             'cpu_percent': cpu, 'mem_mb': mem,
-            'min_conf': cfg['min_conf'], 'w_lbph': cfg['w_lbph'], 'w_hist': cfg['w_hist'],
+            'matcher': matcher, 'min_conf': threshold, 'w_lbph': cfg['w_lbph'], 'w_hist': cfg['w_hist'],
             'w_template': cfg['w_template'], 'match_frames_cfg': cfg['match_frames'],
             'motion_thresh': cfg['motion_thresh'], 'enrol_frames': cfg['enrol_frames'],
             'lighting_condition': lighting or '', 'movement_condition': movement or '', 'camera': camera,

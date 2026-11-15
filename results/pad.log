@@ -1,0 +1,13 @@
+  1000 of 4339 images (79s)
+  2000 of 4339 images (156s)
+  3000 of 4339 images (236s)
+  4000 of 4339 images (316s)
+4339 of the 67170 test images of the protocol are available (51 subjects: 26 development, 25 test)
+threshold chosen on the development half: spoof probability >= 0.05 is rejected
+dataset_box dev : 556 live, 1447 attack images, no face in 0 | AUC 0.9991  EER 0.90% | at 0.05: live rejected 0.54% [0.18-1.57], attacks accepted 2.21% [1.57-3.11]
+dataset_box test: 495 live, 1841 attack images, no face in 0 | AUC 0.9996  EER 0.66% | at 0.05: live rejected 0.61% [0.21-1.77], attacks accepted 0.76% [0.45-1.27]
+app_crop    dev : 556 live, 1433 attack images, no face in 14 | AUC 0.9992  EER 0.90% | at 0.05: live rejected 0.54% [0.18-1.57], attacks accepted 4.88% [3.88-6.13]
+app_crop    test: 492 live, 1824 attack images, no face in 20 | AUC 0.9991  EER 1.03% | at 0.05: live rejected 1.22% [0.56-2.63], attacks accepted 0.71% [0.42-1.22]
+attacks accepted on the test half by type (application crop): photo 9/615, upper body mask 4/256, PC 0/141, 3D mask 0/812
+LFW test half (live photographs, other source): 1166 scored, rejected 55.92% [53.05-58.74], median spoof probability 0.116
+saved (378s)

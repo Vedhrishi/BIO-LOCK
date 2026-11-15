@@ -160,6 +160,18 @@ class FaceEngine:
         if model_path and os.path.isfile(model_path):
             self.load()
 
+    kind = 'lbph'
+    upgrade_to = None           # set by deep.make_engine when a newer matcher should replace this template
+
+    @property
+    def crop_shape(self):
+        return (self.size, self.size)
+
+    @property
+    def threshold(self):
+        """Score a decision has to reach with this matcher."""
+        return self.cfg['min_conf']
+
     # ---- parameters -------------------------------------------------------
     def _set_params(self, radius, neighbors, grid, roi):
         radius, neighbors, grid, roi = int(radius), int(neighbors), int(grid), int(roi)
@@ -417,4 +429,4 @@ class FaceEngine:
         if not len(scores):
             return False, 0.0
         med = float(np.median(scores))
-        return med >= self.cfg['min_conf'], med
+        return med >= self.threshold, med

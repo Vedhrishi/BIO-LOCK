@@ -32,6 +32,10 @@ SELECTION RULES (applied on the dev halves, stated before the test halves were r
                  each dev set, "live" gallery
 """
 import os
+# The benchmarks run several worker processes; one BLAS thread each keeps the memory use bounded
+# (with the default one thread per CPU OpenBLAS can fail to allocate its buffers).
+for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_v, '1')
 import sys
 import json
 import time

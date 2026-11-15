@@ -34,13 +34,20 @@ CONFIG_PATH = os.path.join(app_dir(), 'config.json')
 
 DEFAULTS = {
     # --- identity verification -------------------------------------------------
-    'min_conf': 35.0,           # acceptance threshold T on the fused 0-100 match score
+    'matcher': 'sface',         # 'sface' = face-embedding network (default), 'lbph' = the classical matcher
+    'sface_min_conf': 55.0,     # threshold on 100 x cosine similarity for the sface matcher
+    'min_conf': 35.0,           # threshold T on the fused 0-100 score of the lbph matcher
     'w_lbph': 1.0,              # fusion weights, must sum to 1
     'w_hist': 0.0,
     'w_template': 0.0,
     'match_frames': 15,         # frames whose scores are combined (median) into one decision
     'enrol_frames': 100,        # accepted samples that make up an enrolment
     'bind_liveness_identity': True,   # the face seen during the blink step must match as well
+
+    # --- passive anti-spoofing network (optional model file, see biolock/antispoof.py) ----
+    'antispoof': 'log',         # 'off', 'log' = record its score only (default), 'enforce' = also reject
+    'antispoof_max': 0.05,      # 'enforce': reject when the median spoof probability reaches this (0-1)
+    'antispoof_frames': 5,      # match frames the network looks at (one pass, when the decision is made)
 
     # --- LBPH recogniser and face crop ------------------------------------------
     'lbph_radius': 5,
@@ -118,6 +125,17 @@ def validate(cfg):
     if errs:
         raise ValueError('Invalid config:\n  - ' + '\n  - '.join(errs))
 
+    if cfg['antispoof'] not in ('off', 'log', 'enforce'):
+        errs.append("antispoof must be 'off', 'log' or 'enforce'")
+    if not _num(cfg['antispoof_max']) or not (0 < cfg['antispoof_max'] <= 1):
+        errs.append('antispoof_max must be within 0-1')
+    if not isinstance(cfg['antispoof_frames'], int) or isinstance(cfg['antispoof_frames'], bool) \
+            or cfg['antispoof_frames'] < 1:
+        errs.append('antispoof_frames must be a positive whole number')
+    if cfg['matcher'] not in ('sface', 'lbph'):
+        errs.append("matcher must be 'sface' or 'lbph'")
+    if not _num(cfg['sface_min_conf']) or not (0 <= cfg['sface_min_conf'] <= 100):
+        errs.append('sface_min_conf must be within 0-100')
     if not (0 <= cfg['min_conf'] <= 100):
         errs.append(f"min_conf {cfg['min_conf']} must be within 0-100")
     if not (0 < cfg['motion_thresh'] < 1):

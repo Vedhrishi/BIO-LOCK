@@ -6,9 +6,15 @@
 Measures the cost of each processing step on 640x480 frames, the per-frame cost of a whole session in
 each stage, the frame rate that allows, memory use, and start-up times. The frames show a drawn face
 (tests/synthface.py), so no camera, photograph or dataset is needed. Numbers depend on the machine:
-the report records which one.
+the report records which one. Both matchers are timed: the shipped embedding matcher ("sface") and the
+LBPH matcher of version 10. The drawn face for the embedding matcher is the first one in which YuNet
+finds the five landmarks (drawn faces are only approximately face-like).
 """
 import os
+# The benchmarks run several worker processes; one BLAS thread each keeps the memory use bounded
+# (with the default one thread per CPU OpenBLAS can fail to allocate its buffers).
+for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_v, '1')
 import sys
 import json
 import time
@@ -26,10 +32,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from biolock import __version__, sim, liveness, vault   # noqa: E402
+from biolock import __version__, sim, liveness, vault, antispoof   # noqa: E402
 from biolock import session as S                        # noqa: E402
 from biolock.config import load_config                  # noqa: E402
 from biolock.engine import FaceEngine, tan_triggs       # noqa: E402
+from biolock.deep import DeepEngine, available as deep_available   # noqa: E402
 from tests.synthface import make_face                   # noqa: E402
 
 try:
@@ -78,6 +85,51 @@ def machine():
     return info
 
 
+def usable_face(E, start=OWNER, tries=40):
+    """Seed of the first drawn face (from `start`) that this engine can extract a crop from."""
+    for seed in range(start, start + tries):
+        a = sim.Actor(E, make_face(seed), SCALE, np.random.RandomState(0), kind='live')
+        if not a.usable:
+            continue
+        disp, gray, eq = S.prepare(sim.to_camera(a.frame(None)))
+        boxes = E.detect_faces(eq)
+        if len(boxes) == 1:
+            E.frame = disp
+            if E.extract(gray, eq, boxes[0]) is not None:
+                return seed
+    raise RuntimeError('no drawn face is usable for this engine')
+
+
+def steps_sface(E, cfg, seed):
+    """Cost of the embedding matcher's operations on one 640x480 frame with one face."""
+    a = sim.Actor(E, make_face(seed), SCALE, np.random.RandomState(0), kind='live')
+    cam = sim.to_camera(a.frame(None))
+    disp, gray, eq = S.prepare(cam)
+    box = E.detect_faces(eq)[0]
+    E.frame = disp
+    lm = E.landmarks(disp, box)
+    aligned = E._emb.alignCrop(disp, lm)
+    feat = E.features(aligned)
+    rng = np.random.RandomState(1)
+    gallery = [np.clip(aligned.astype(int) + rng.randint(-12, 13, aligned.shape), 0, 255).astype(np.uint8)
+               for _ in range(cfg['enrol_frames'])]
+    t = time.perf_counter()
+    E.train(gallery, save=False)
+    build_ms = (time.perf_counter() - t) * 1000.0
+    out = collections.OrderedDict()
+    out['prepare frame (mirror, grey, equalise)'] = timeit(lambda: S.prepare(cam))
+    out['face detection (Haar, half resolution)'] = timeit(lambda: E.detect_faces(eq))
+    out['eye check for blinks (reduced band)'] = timeit(lambda: E.eyes_visible(eq, box))
+    out['five landmarks (YuNet, around the face)'] = timeit(lambda: E.landmarks(disp, box))
+    out['aligned 112x112 crop'] = timeit(lambda: E._emb.alignCrop(disp, lm))
+    out['embedding of one crop (SFace)'] = timeit(lambda: E.features(aligned))
+    out[f'comparison with the enrolment centroid ({E.meta["samples"]} samples)'] = timeit(lambda: E.compare(feat))
+    out['whole match of one frame (landmarks, crop, embedding, score)'] = timeit(
+        lambda: E.score(E.extract(gray, eq, box)[0]))
+    out['presence measure'] = timeit(lambda: liveness.box_motion(eq, eq, box))
+    return out, len(gallery), round(build_ms, 1)
+
+
 def steps(E, cfg):
     """Cost of the individual operations on one 640x480 frame with one face."""
     a = sim.Actor(E, make_face(OWNER), SCALE, np.random.RandomState(0), kind='live')
@@ -108,14 +160,14 @@ def steps(E, cfg):
     return out, len(gallery)
 
 
-def session_cost(cfg):
+def session_cost(cfg, E=None, seed=OWNER, spoof=None):
     """Per-frame processing time of a full simulated enrolment and verification, by stage."""
-    E = FaceEngine(cfg)
+    E = E if E is not None else FaceEngine(cfg)
     res = {}
     for mode in (S.MODE_ENROL, S.MODE_VERIFY):
         clock = sim.SimClock()
-        ses = S.Session(E, cfg, mode, clock=clock)
-        a = sim.Actor(E, make_face(OWNER), SCALE, np.random.RandomState(3 if mode == S.MODE_ENROL else 4), kind='live',
+        ses = S.Session(E, cfg, mode, clock=clock, spoof=spoof if mode == S.MODE_VERIFY else None)
+        a = sim.Actor(E, make_face(seed), SCALE, np.random.RandomState(3 if mode == S.MODE_ENROL else 4), kind='live',
                       sway=12.0)
         per = collections.defaultdict(list)
         st = None
@@ -135,6 +187,7 @@ def session_cost(cfg):
             res['build template from samples (ms)'] = round((time.perf_counter() - t) * 1000.0, 1)
         every = [v for vals in per.values() for v in vals]
         res[mode] = {'outcome': None if r is None else r.outcome, 'frames': len(every),
+                     'spoof_frames': len(ses._spoof_scores),
                      'simulated_seconds': round(clock.t, 1),
                      'stages': {k: {'frames': len(v), 'median_ms': round(float(np.median(v)), 2),
                                     'p95_ms': round(float(np.percentile(v, 95)), 2),
@@ -160,6 +213,10 @@ def startup(exe=None):
     t = time.perf_counter()
     E = FaceEngine(cfg)
     out['create engine, load cascades (ms)'] = round((time.perf_counter() - t) * 1000.0, 1)
+    if deep_available():
+        t = time.perf_counter()
+        DeepEngine(dict(cfg, matcher='sface'))
+        out['create embedding engine, load both networks (ms)'] = round((time.perf_counter() - t) * 1000.0, 1)
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, '.biolock', 'face_model.npz')
         rng = np.random.RandomState(0)
@@ -206,27 +263,55 @@ def main():
     ap.add_argument('--exe', default=None, help='a version-10 BioLock.exe to time as well (its --selftest)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    cfg = load_config(path='', use_env=False)
+    cfg_l = load_config(path='', use_env=False, overrides={'matcher': 'lbph'})
     base_rss = rss_mb()
-    E = FaceEngine(cfg)
-    step, n_gallery = steps(E, cfg)
+    E = FaceEngine(cfg_l)
+    step, n_gallery = steps(E, cfg_l)
     rss_enrolled = rss_mb()
-    report = {'version': __version__, 'machine': machine(), 'steps': step, 'gallery_samples': n_gallery,
+    report = {'version': __version__, 'machine': machine(), 'matcher': 'lbph', 'steps': step,
+              'gallery_samples': n_gallery,
               'memory_mb': {'after imports': round(base_rss, 1), 'engine with an enrolled template': round(rss_enrolled, 1)},
-              'sessions': session_cost(cfg), 'startup': startup(a.exe)}
+              'sessions': session_cost(cfg_l, E)}
     report['memory_mb']['after two full sessions'] = round(rss_mb(), 1)
+    if deep_available():
+        # the shipped matcher becomes the main entry; LBPH is kept under *_lbph for comparison
+        cfg_d = load_config(path='', use_env=False, overrides={'matcher': 'sface'})
+        D = DeepEngine(cfg_d)
+        seed = usable_face(D)
+        d_step, _d_gallery, d_build = steps_sface(D, cfg_d, seed)
+        rss_deep = rss_mb()
+        net = None
+        if cfg_d['antispoof'] != 'off' and antispoof.available():
+            # as shipped: the passive network looks at a few of the match frames
+            net = antispoof.SpoofDetector()
+            crop = antispoof.face_crop(D.frame, D.last_face)
+            d_step['passive anti-spoofing network (one face crop)'] = timeit(lambda: net.score(crop))
+            d_step['passive anti-spoofing network (five crops in one pass, at the decision)'] = timeit(
+                lambda: net.scores([crop] * 5))
+        d_sessions = session_cost(cfg_d, D, seed, net)
+        d_sessions.setdefault('build template from samples (ms)', d_build)
+        report.update(matcher='sface', drawn_face_seed=seed, steps_lbph=report['steps'],
+                      sessions_lbph=report['sessions'], steps=d_step, sessions=d_sessions)
+        report['memory_mb']['embedding engine with an enrolled template'] = round(rss_deep, 1)
+        report['memory_mb']['after the embedding-matcher sessions'] = round(rss_mb(), 1)
+    report['startup'] = startup(a.exe)
 
     print('Machine:', report['machine'].get('cpu', report['machine']['processor']), '-', report['machine']['logical_cpus'],
           'logical CPUs,', report['machine'].get('ram_gb', '?'), 'GB RAM')
-    print('\nStep                                               median ms    p95 ms')
-    for k, v in step.items():
-        print('  %-48s %8.2f  %8.2f' % (k, v['median_ms'], v['p95_ms']))
-    for mode in (S.MODE_ENROL, S.MODE_VERIFY):
-        s = report['sessions'][mode]
-        print(f"\nSimulated {mode} session: {s['outcome']}, {s['frames']} frames")
-        for k, v in s['stages'].items():
-            print('  %-10s %5d frames   median %6.2f ms   p95 %6.2f ms   -> %5.1f frames/s' % (
-                k, v['frames'], v['median_ms'], v['p95_ms'], v['frames_per_second']))
+    blocks = [('embedding matcher (shipped)', 'steps', 'sessions'), ('LBPH matcher (version 10)', 'steps_lbph', 'sessions_lbph')]
+    if report['matcher'] == 'lbph':
+        blocks = [('LBPH matcher', 'steps', 'sessions')]
+    for tag, st_key, se_key in blocks:
+        print(f'\n{tag}')
+        print('  Step                                                           median ms    p95 ms')
+        for k, v in report[st_key].items():
+            print('  %-62s %8.2f  %8.2f' % (k, v['median_ms'], v['p95_ms']))
+        for mode in (S.MODE_ENROL, S.MODE_VERIFY):
+            s = report[se_key][mode]
+            print(f"  Simulated {mode} session: {s['outcome']}, {s['frames']} frames")
+            for k, v in s['stages'].items():
+                print('    %-10s %5d frames   median %6.2f ms   p95 %6.2f ms   -> %5.1f frames/s' % (
+                    k, v['frames'], v['median_ms'], v['p95_ms'], v['frames_per_second']))
     print('\nMemory (MB):', report['memory_mb'])
     print('Start-up:')
     for k, v in report['startup'].items():

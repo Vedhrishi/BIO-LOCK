@@ -1,0 +1,182 @@
+{
+ "meta": {
+  "split": "test",
+  "version": "11.0",
+  "opencv": "4.10.0",
+  "numpy": "2.5.4",
+  "threshold": 55.0,
+  "matcher": "YuNet landmarks + SFace embedding, cosine to the enrolment centroid"
+ },
+ "datasets": {
+  "olivetti": {
+   "single": {
+    "auc": 1.0,
+    "eer": 0.0,
+    "tar1": 1.0,
+    "tar5": 1.0,
+    "n_gen": 510,
+    "n_imp": 12960,
+    "seeds": 6,
+    "at_threshold": {
+     "threshold": 55.0,
+     "far": 0.0,
+     "frr": 0.0,
+     "false_accepts": 0,
+     "impostor_trials": 12960,
+     "false_rejects": 0,
+     "genuine_trials": 510,
+     "identities": 18,
+     "far_ci": [
+      0.0,
+      0.0
+     ],
+     "frr_ci": [
+      0.0,
+      0.0
+     ],
+     "far_wilson": [
+      0.0,
+      0.0002963319144535058
+     ],
+     "frr_wilson": [
+      0.0,
+      0.007476233921114989
+     ]
+    }
+   },
+   "identities": 18,
+   "models": 108,
+   "median5": {
+    "auc": 1.0,
+    "eer": 0.0,
+    "tar1": 1.0,
+    "tar5": 1.0,
+    "n_gen": 840,
+    "n_imp": 1944,
+    "seeds": 6,
+    "at_threshold": {
+     "threshold": 55.0,
+     "far": 0.0,
+     "frr": 0.0,
+     "false_accepts": 0,
+     "impostor_trials": 1944,
+     "false_rejects": 0,
+     "genuine_trials": 840,
+     "identities": 18,
+     "far_ci": [
+      0.0,
+      0.0
+     ],
+     "frr_ci": [
+      0.0,
+      0.0
+     ],
+     "far_wilson": [
+      0.0,
+      0.001972234292562598
+     ],
+     "frr_wilson": [
+      0.0,
+      0.004552513173088408
+     ]
+    }
+   },
+   "rule": {
+    "impostor_probes": 12960,
+    "score_exceeded_by_0.1pct": 49.4317626953125,
+    "threshold": 50
+   },
+   "title": "Olivetti / ORL (controlled)",
+   "photographs": 200,
+   "k_enrol": 5,
+   "seeds": 6,
+   "face_found": 0.905,
+   "landmarks_found": 0.905
+  },
+  "lfw": {
+   "single": {
+    "auc": 0.9970120052113912,
+    "eer": 0.004705685001593574,
+    "tar1": 0.9958398335933437,
+    "tar5": 0.9958398335933437,
+    "n_gen": 1923,
+    "n_imp": 13950,
+    "seeds": 3,
+    "at_threshold": {
+     "threshold": 55.0,
+     "far": 0.0,
+     "frr": 0.008840353614144566,
+     "false_accepts": 0,
+     "impostor_trials": 13950,
+     "false_rejects": 17,
+     "genuine_trials": 1923,
+     "identities": 31,
+     "far_ci": [
+      0.0,
+      0.0
+     ],
+     "frr_ci": [
+      0.002010759326219243,
+      0.017338536085575167
+     ],
+     "far_wilson": [
+      0.0,
+      0.0002753076973440776
+     ],
+     "frr_wilson": [
+      0.005526765653346371,
+      0.014112420048270199
+     ]
+    }
+   },
+   "identities": 31,
+   "models": 93,
+   "median5": {
+    "auc": 1.0,
+    "eer": 0.0,
+    "tar1": 1.0,
+    "tar5": 1.0,
+    "n_gen": 930,
+    "n_imp": 2790,
+    "seeds": 3,
+    "at_threshold": {
+     "threshold": 55.0,
+     "far": 0.0,
+     "frr": 0.0,
+     "false_accepts": 0,
+     "impostor_trials": 2790,
+     "false_rejects": 0,
+     "genuine_trials": 930,
+     "identities": 31,
+     "far_ci": [
+      0.0,
+      0.0
+     ],
+     "frr_ci": [
+      0.0,
+      0.0
+     ],
+     "far_wilson": [
+      0.0,
+      0.0013750242676607003
+     ],
+     "frr_wilson": [
+      0.0,
+      0.004113759763968536
+     ]
+    }
+   },
+   "rule": {
+    "impostor_probes": 13950,
+    "score_exceeded_by_0.1pct": 39.98439407348633,
+    "threshold": 40
+   },
+   "title": "LFW (unconstrained)",
+   "photographs": 1166,
+   "k_enrol": 10,
+   "seeds": 3,
+   "face_found": 0.9794168096054888,
+   "landmarks_found": 0.9794168096054888
+  }
+ }
+}

@@ -1,14 +1,14 @@
-olivetti: 200 photographs in the dev half, faces found in 96.5 %, both eyes in 92.7 % of those (3s)
-lfw: 1857 photographs in the dev half, faces found in 98.5 %, both eyes in 74.5 % of those (21s)
-  scored olivetti seed 0: 20 enrolments (147s)
-  scored olivetti seed 1: 20 enrolments (147s)
-  scored olivetti seed 2: 20 enrolments (147s)
-  scored olivetti seed 3: 20 enrolments (147s)
-  scored olivetti seed 4: 20 enrolments (147s)
-  scored olivetti seed 5: 20 enrolments (147s)
-  scored lfw seed 0: 31 enrolments (267s)
-  scored lfw seed 1: 31 enrolments (271s)
-  scored lfw seed 2: 31 enrolments (351s)
+olivetti: 200 photographs in the dev half, faces found in 96.5 %, both eyes in 92.7 % of those (5s)
+lfw: 1857 photographs in the dev half, faces found in 98.5 %, both eyes in 74.5 % of those (40s)
+  scored olivetti seed 0: 20 enrolments (196s)
+  scored olivetti seed 1: 20 enrolments (197s)
+  scored olivetti seed 2: 20 enrolments (197s)
+  scored olivetti seed 3: 20 enrolments (197s)
+  scored olivetti seed 4: 20 enrolments (197s)
+  scored olivetti seed 5: 20 enrolments (197s)
+  scored lfw seed 0: 31 enrolments (512s)
+  scored lfw seed 1: 31 enrolments (517s)
+  scored lfw seed 2: 31 enrolments (517s)
 
 === Olivetti / ORL (controlled): 20 enrolled identities, 120 enrolments over the seeds ===
   gallery   decision  genuine impost.    EER    AUC TAR@1%FAR   FAR at T=35 [95% CI]        FRR at T [95% CI]
@@ -65,4 +65,4 @@ lfw: 1857 photographs in the dev half, faces found in 98.5 %, both eyes in 74.5 
   rule chooses T = 35 (LBPH distance 60.6); shipped min_conf = 35
   shipped configuration matches the selection rules: True
 
-Saved C:\Users\pasup\Downloads\BioLock\BioLock\results\benchmark_dev.json  (355s)
+Saved R:\BioLock_v11_transfer\BioLock\results\benchmark_dev.json  (522s)

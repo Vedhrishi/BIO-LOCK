@@ -72,6 +72,60 @@ def run_selftest(report_path=None):
         state['rois'] = rois
         return {'samples_kept': kept, 'enrolled_sample_score': round(own, 1), 'random_image_score': round(other, 1)}
 
+    def embedding():
+        np = state['np']
+        from biolock import deep
+        if not deep.available():
+            raise RuntimeError('the face-embedding models are not in this build')
+        path = os.path.join(state['tmp'], '.biolock', 'deep_model.npz')
+        E = deep.DeepEngine(state['cfg'], path)
+        rng = np.random.RandomState(3)
+        base = (rng.rand(112, 112, 3) * 255).astype(np.uint8)
+        rois = [np.clip(base.astype(int) + rng.randint(-6, 7, base.shape), 0, 255).astype(np.uint8) for _ in range(8)]
+        kept = E.train(rois)
+        again = deep.DeepEngine(state['cfg'], path)
+        if not again.trained or again.digest() != E.digest():
+            raise RuntimeError('the saved embedding template did not load back identically')
+        own = again.components(rois[0])['lbph']
+        other = again.components((rng.rand(112, 112, 3) * 255).astype(np.uint8))['lbph']
+        if not own > other:
+            raise RuntimeError(f'an enrolled sample scored {own:.1f}, a random image {other:.1f}')
+        return {'matcher': state['cfg']['matcher'], 'threshold': state['cfg']['sface_min_conf'], 'samples_kept': kept,
+                'enrolled_sample_score': round(own, 1), 'random_image_score': round(other, 1)}
+
+    def reproduction():
+        np = state['np']
+        from biolock import antispoof
+        if not antispoof.available():
+            return {'model': 'not in this build', 'mode': state['cfg']['antispoof']}
+        net = antispoof.SpoofDetector()
+        crop = (np.random.RandomState(4).rand(160, 140, 3) * 255).astype(np.uint8)
+        p, q = net.score(crop), net.score(crop)
+        if not (0.0 <= p <= 1.0) or p != q:
+            raise RuntimeError(f'the network returned {p!r} and {q!r} for the same picture')
+        return {'model': antispoof.MODEL, 'mode': state['cfg']['antispoof'], 'test_picture_probability': round(p, 4)}
+
+    def encryption():
+        from biolock import cryptvault as CV
+        lock = os.path.join(state['tmp'], 'enc', '.biolock')
+        vault_dir = os.path.join(state['tmp'], 'enc', 'SecureVault')
+        locked = vault_dir + '.locked'
+        os.makedirs(lock)
+        os.makedirs(vault_dir)
+        payload = os.urandom(200000)
+        with open(os.path.join(vault_dir, 'file.bin'), 'wb') as f:
+            f.write(payload)
+        keys = CV.KeyStore(lock, 'selftest-drive')
+        code, priv = keys.create(trust_this_pc=True)
+        if CV.seal_folder(vault_dir, locked, keys.public()) != (1, 0) or os.path.exists(vault_dir):
+            raise RuntimeError('the vault folder was not sealed')
+        here = keys.open_here()
+        opened = CV.open_folder(locked, vault_dir, keys.open_with_code(code))
+        with open(os.path.join(vault_dir, 'file.bin'), 'rb') as f:
+            if opened != (1, 0) or f.read() != payload:
+                raise RuntimeError('the sealed file did not come back identical')
+        return {'sealed_and_opened': 1, 'recovery_code_slot': True, 'this_pc_slot': here is not None}
+
     def key():
         from biolock import vault
         path = os.path.join(state['tmp'], '.biolock', 'vault.key')
@@ -134,6 +188,9 @@ def run_selftest(report_path=None):
         ok = ok and check('face engine and cascades', engine)
         ok = ok and check('template build / save / load / match', template)
         ok = check('vault key', key) and ok if ok else False
+        ok = check('embedding matcher', embedding) and ok if ok else False
+        ok = check('passive anti-spoofing', reproduction) and ok if ok else False
+        ok = check('vault encryption', encryption) and ok if ok else False
         ok = check('session processes frames', session) and ok if ok else False
         ok = check('storage', storage) and ok if ok else False
         ok = check('window toolkit', window) and ok

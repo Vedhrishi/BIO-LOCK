@@ -39,6 +39,10 @@ SELECTION RULES for the liveness thresholds (--calibrate, dev halves only)
     They come from animated photographs, so they are starting values that live trials have to confirm.
 """
 import os
+# The benchmarks run several worker processes; one BLAS thread each keeps the memory use bounded
+# (with the default one thread per CPU OpenBLAS can fail to allocate its buffers).
+for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_v, '1')
 import sys
 import json
 import time
@@ -61,7 +65,7 @@ from biolock import sim, liveness                       # noqa: E402
 from biolock import session as S                        # noqa: E402
 from biolock import __version__                         # noqa: E402
 from biolock.config import load_config                  # noqa: E402
-from biolock.engine import FaceEngine                   # noqa: E402
+from biolock.deep import make_engine                    # noqa: E402
 from biolock.metrics import wilson                      # noqa: E402
 
 SWAY = 12.0             # px, side-to-side movement of the simulated person during the presence step
@@ -72,10 +76,10 @@ def _worker(info, folder, overrides=None):
     key = (info['name'], folder, json.dumps(overrides or {}, sort_keys=True))
     if key not in _W:
         cv2.setNumThreads(1)
-        cfg = load_config(path='', use_env=False, overrides=overrides)
+        cfg = load_config(path='', use_env=False, overrides=dict(overrides or {}, matcher=info['matcher']))
         D, F = DS.unstage(info, folder)
         _W.clear()
-        _W[key] = (cfg, FaceEngine(cfg), D, F)
+        _W[key] = (cfg, make_engine(cfg), D, F)
     return _W[key]
 
 
@@ -314,7 +318,7 @@ def session_job(job):
                 rows.append(_row(name, pid, _run(E, c, lambda st, a=a, b=b: (
                     b if st is not None and st.stage == S.ST_FACE else a).frame(st)), photo=int(i)))
     for row in rows:
-        row['min_conf'] = cfg['min_conf']
+        row['matcher'], row['threshold'] = E.kind, E.threshold
     return info['name'], rows, dict(skipped), dict(reasons), blinking
 
 
@@ -326,7 +330,7 @@ def summarise(rows):
         acc = sum(r['outcome'] == 'accept' for r in rs)
         stops = collections.Counter((r['failed_stage'] or 'accepted') for r in rs)
         lo, hi = wilson(acc, n)
-        T = rs[0].get('min_conf')
+        T = rs[0].get('threshold', rs[0].get('min_conf'))
         only_binding = sum(1 for r in rs if r['failed_stage'] == 'match' and r['score'] is not None
                            and T is not None and r['score'] >= T)
         out[sc] = dict(n=n, identities=len({r['identity'] for r in rs}), accepted=acc, accept_rate=acc / n,
@@ -384,34 +388,45 @@ def main():
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--genuine', type=int, default=4, help='genuine sessions per identity')
     ap.add_argument('--impostor', type=int, default=6, help='impostor sessions per identity')
-    ap.add_argument('--workers', type=int, default=max(1, min(12, (os.cpu_count() or 2) * 3 // 5)))
+    ap.add_argument('--workers', type=int, default=max(1, min(8, (os.cpu_count() or 2) * 3 // 5)))
     ap.add_argument('--quick', action='store_true', help='4 identities per dataset (smoke test)')
+    ap.add_argument('--matcher', default=None, choices=('sface', 'lbph'),
+                    help='matcher for the scenario sessions (default: the shipped one); the calibration only uses '
+                         'detection and the eye check, which both matchers share')
     ap.add_argument('--out', default=os.path.join(ROOT, 'results'))
     args = ap.parse_args()
     args.split = args.split or ('dev' if args.calibrate else 'test')
     os.makedirs(args.out, exist_ok=True)
     t0 = time.time()
-    cfg = load_config(path='', use_env=False)
-    E = FaceEngine(cfg)
+    shipped = load_config(path='', use_env=False)
+    matcher = 'lbph' if args.calibrate else (args.matcher or shipped['matcher'])
+    cfg = load_config(path='', use_env=False, overrides={'matcher': matcher})
+    E = make_engine(cfg)
+    matcher = E.kind                                            # 'lbph' if the embedding models are missing
     with tempfile.TemporaryDirectory() as folder:
         staged = []
         for name in args.datasets.split(','):
-            D = DS.LOADERS[name]()
+            # the embedding matcher works on the colour photographs, as on a colour camera
+            D = DS.load_lfw(color=True) if (name == 'lfw' and matcher == 'sface') else DS.LOADERS[name]()
             keep = np.isin(D['target'], DS.split_ids(D, args.split))
             if args.calibrate:                                  # only the dev photographs are looked at
                 D = dict(D, photos=D['photos'][keep], target=D['target'][keep])
                 info = DS.stage_photos(D, folder)
+                info['matcher'] = matcher
                 DS.stage_features(info, {'valid': np.ones(len(D['photos']), bool)}, folder)
             else:
                 info = DS.stage_photos(D, folder)
+                info['matcher'] = matcher
                 DS.stage_features(info, DS.extract_parallel(info, folder, len(D['photos']), np.flatnonzero(keep),
-                                                            args.workers, size=E.size), folder)
+                                                            args.workers, matcher=matcher, shape=E.crop_shape),
+                                  folder)
             info['calib_step'] = 2 if name == 'olivetti' else 12
             if args.quick:
                 info['calib_step'] *= 8
             staged.append((info, len(D['photos'])))
             print(f"{name}: {len(D['photos'])} photographs staged ({time.time() - t0:.0f}s)", flush=True)
-        meta = dict(kind='SIMULATION', split=args.split, seed=args.seed, version=__version__,
+        meta = dict(kind='SIMULATION', split=args.split, seed=args.seed, version=__version__, matcher=matcher,
+                    threshold=E.threshold,
                     opencv=cv2.__version__, numpy=np.__version__, fps=sim.FPS, sway_px=SWAY,
                     config={k: cfg[k] for k in sorted(cfg) if not k.endswith('_condition') and k != 'trial_label'})
         if args.calibrate:
@@ -420,7 +435,8 @@ def main():
         else:
             res = dict(meta=dict(meta, genuine_per_identity=args.genuine, impostor_per_identity=args.impostor),
                        datasets=sessions(args, staged, folder))
-            path = os.path.join(args.out, f'simulation_{args.split}{"_quick" if args.quick else ""}.json')
+            tag = '' if matcher == shipped['matcher'] else f'_{matcher}'
+            path = os.path.join(args.out, f'simulation_{args.split}{tag}{"_quick" if args.quick else ""}.json')
     res['meta']['seconds'] = round(time.time() - t0, 1)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(res, f, indent=1)

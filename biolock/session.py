@@ -25,6 +25,7 @@ import time
 import cv2
 import numpy as np
 
+from . import antispoof
 from . import liveness
 from .engine import lighting_quality, sharpness
 
@@ -75,6 +76,7 @@ class Result:
         self.failed_stage = ''
         self.score = None               # median fused score of the match frames
         self.live_score = None          # median fused score of the blink-stage frames
+        self.spoof_score = None         # median spoof probability (0-1) of the passive check, if it ran
         self.components = {}            # medians: lbph, hist, template, lbph_distance
         self.match_frames = 0
         self.passed = {'presence': False, 'blink': False, 'head': False}
@@ -136,7 +138,7 @@ class Status:
 
 class Session:
 
-    def __init__(self, engine, cfg, mode, clock=time.monotonic):
+    def __init__(self, engine, cfg, mode, clock=time.monotonic, spoof=None):
         if mode not in (MODE_ENROL, MODE_VERIFY):
             raise ValueError(f'unknown mode {mode!r}')
         if mode == MODE_VERIFY and not engine.trained:
@@ -145,6 +147,9 @@ class Session:
         self.cfg = cfg
         self.mode = mode
         self.clock = clock
+        self.spoof = spoof if cfg['antispoof'] != 'off' else None   # antispoof.SpoofDetector or None
+        self._spoof_crops = []          # face crops kept for the passive check
+        self._spoof_scores = []
         self.motion = liveness.MotionLive(cfg['motion_thresh'], cfg['motion_frames'])
         self.blink = liveness.BlinkDetector(cfg['blinks_needed'], cfg['blink_min_cl'], cfg['blink_max_cl'],
                                             max_shift=cfg['blink_max_shift'],
@@ -190,6 +195,7 @@ class Session:
         t_real = time.perf_counter()
         now = self.clock()
         frame, gray, eq = prepare(frame_bgr)
+        self.engine.frame = frame                   # the embedding matcher aligns on the colour frame
         if self.result is not None:
             return self._status(frame)
         if self._t0 is None:
@@ -264,8 +270,9 @@ class Session:
                         and (len(self._live_scores) < 3 or self.frame_no % 4 == 0) \
                         and len(self._live_scores) < 60:
                     # who is blinking? (every 4th frame is enough and keeps the frame rate up)
-                    roi, _raw, _eyes = self.engine.extract(gray, eq, box)
-                    self._live_scores.append(self.engine.score(roi)[0])
+                    got = self.engine.extract(gray, eq, box)
+                    if got is not None:
+                        self._live_scores.append(self.engine.score(got[0])[0])
             if self.blink.is_done:
                 self._res.passed['blink'] = True
                 self.stage = ST_HEAD
@@ -280,13 +287,15 @@ class Session:
 
         elif self.mode == MODE_VERIFY:                      # ST_FACE: match
             if usable:
-                roi, _raw, _eyes = self.engine.extract(gray, eq, box)
-                s, comp = self.engine.score(roi)
-                self._scores.append(s)
-                self._comps.append(comp)
-                self._last_score = s
-                if len(self._scores) >= c['match_frames']:
-                    self._decide()
+                got = self.engine.extract(gray, eq, box)
+                if got is not None:
+                    s, comp = self.engine.score(got[0])
+                    self._scores.append(s)
+                    self._comps.append(comp)
+                    self._last_score = s
+                    self._look_for_reproduction(frame)
+                    if len(self._scores) >= c['match_frames']:
+                        self._decide()
 
         else:                                               # ST_FACE: enrolment capture
             if usable:
@@ -309,7 +318,11 @@ class Session:
         if self._last_take is not None:
             if self.frame_no - self._last_take[0] <= 2 or now - self._last_take[1] < c['enrol_gap_s']:
                 return                                      # spread the samples out in time
-        roi, raw, _eyes = self.engine.extract(gray, eq, box)
+        got = self.engine.extract(gray, eq, box)
+        if got is None:
+            self._hint = 'Look straight at the camera'
+            return
+        roi, raw, _eyes = got
         sharp = sharpness(raw)
         self._sharp.append(sharp)
         if len(self._sharp) > 30:
@@ -328,6 +341,36 @@ class Session:
         if len(self._res.samples) >= c['enrol_frames']:
             self._finish(OUT_ENROLLED, '', 'All samples captured.')
 
+    def _look_for_reproduction(self, frame):
+        """Keep the face crop of a few of the match frames (every third one) for the passive check. The
+        network runs once on all of them when the decision is made, so matching keeps its frame rate."""
+        if self.spoof is None or len(self._spoof_crops) >= self.cfg['antispoof_frames'] \
+                or len(self._scores) % 3 != 1:
+            return
+        face = getattr(self.engine, 'last_face', None)
+        if face is None:
+            return
+        crop = antispoof.face_crop(frame, face)
+        if crop is not None:
+            self._spoof_crops.append(crop.copy())
+
+    def _score_reproduction(self):
+        """Median spoof probability of the kept crops, or None. The check is an extra: an error in it never
+        stops an attempt."""
+        crops, self._spoof_crops = self._spoof_crops, []
+        if self.spoof is None or not crops:
+            return None
+        try:
+            if hasattr(self.spoof, 'scores'):
+                self._spoof_scores = [float(v) for v in self.spoof.scores(crops)]      # one pass for all
+            else:
+                self._spoof_scores = [float(self.spoof.score(c)) for c in crops]
+        except Exception:
+            self.spoof = None
+            self._spoof_scores = []
+            return None
+        return float(np.median(self._spoof_scores))
+
     def _decide(self, timed_out=False):
         c = self.cfg
         r = self._res
@@ -338,6 +381,7 @@ class Session:
                 r.components[k] = float(np.median([x[k] for x in self._comps]))
         if self._live_scores:
             r.live_score = float(np.median(self._live_scores))
+        r.spoof_score = self._score_reproduction()
         if timed_out or r.match_frames < c['match_frames']:
             return self._finish(OUT_REJECT, 'match',
                                 f'Only {r.match_frames} of {c["match_frames"]} usable frames within '
@@ -345,11 +389,14 @@ class Session:
         accepted, _med = self.engine.decide(self._scores)
         if not accepted:
             return self._finish(OUT_REJECT, 'match',
-                                f'Match score {r.score:.0f}/100 is below {c["min_conf"]:g}.')
-        if c['bind_liveness_identity'] and (len(self._live_scores) < 3 or r.live_score < c['min_conf']):
+                                f'Match score {r.score:.0f}/100 is below {self.engine.threshold:g}.')
+        if c['bind_liveness_identity'] and (len(self._live_scores) < 3 or r.live_score < self.engine.threshold):
             shown = 'n/a' if r.live_score is None else f'{r.live_score:.0f}'
             return self._finish(OUT_REJECT, 'match',
                                 f'The face seen during the blink step did not match (score {shown}/100).')
+        if c['antispoof'] == 'enforce' and r.spoof_score is not None and r.spoof_score >= c['antispoof_max']:
+            return self._finish(OUT_REJECT, 'spoof',
+                                'The camera picture looks like a reproduction of a face (a print or a screen).')
         return self._finish(OUT_ACCEPT, '', f'Match score {r.score:.0f}/100.')
 
     def _finish(self, outcome, failed_stage, message):

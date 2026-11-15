@@ -6,11 +6,16 @@ described here. Until they are done, no liveness or presentation-attack rate can
 
 ## 1. What the app shows and logs
 
-**Match score.** For every frame in the last step the app computes the chi-square distance between the face's
-LBP histogram and the nearest enrolled sample, and maps it to 0-100 (distance 76.4 -> 0, distance 31.2 -> 100).
-The decision uses the **median of 15 frames**; it must reach **35**. The median score of the frames seen during
-the blink step must reach 35 as well, so that the liveness steps and the match belong to the same face. The
-score is a similarity, not a probability.
+**Match score.** For every frame in the last step the app finds five landmarks in the face (YuNet), aligns it,
+computes its SFace embedding and takes 100 x the cosine similarity to the average enrolled embedding. The
+decision uses the **median of 15 frames**; it must reach **55**. The median score of the frames seen during the
+blink step must reach 55 as well, so that the liveness steps and the match belong to the same face. The score is a
+similarity, not a probability. (With the version 10 LBPH matcher, which still opens drives enrolled by version 10,
+the score is the chi-square distance to the nearest enrolled sample mapped to 0-100, and the threshold is 35.)
+
+The log columns keep their names for both matchers: with the embedding matcher `lbph` holds the match score,
+`lbph_distance` holds 1 - cosine, and `hist`, `template` are 0. The `matcher` and `min_conf` columns say which
+matcher and threshold produced a row.
 
 **Log.** Each attempt adds one row to `logs/attempts.csv` next to the app:
 
@@ -20,6 +25,7 @@ score is a similarity, not a probability.
 | `outcome` | `accept`, `reject`, `timeout`, `cancelled` |
 | `failed_stage` | `presence`, `blink`, `head`, `match`, `key`, or empty when accepted |
 | `score`, `live_score` | median match score of the 15 match frames / of the blink-step frames |
+| `spoof_score` | median spoof probability (0-1) of the passive anti-spoofing network over five match frames; empty if the model file is absent, the check is off, or the attempt did not reach the match. Recorded only: it does not change the outcome unless `antispoof` is `enforce` |
 | `lbph`, `hist`, `template`, `lbph_distance` | medians of the three component scores and of the raw distance |
 | `presence_pass`, `blink_pass`, `head_pass`, `liveness_pass` | which liveness steps were completed |
 | `motion_avg`, `blinks` | the presence measure and the number of blinks counted |
@@ -35,7 +41,8 @@ Nothing is logged per frame, and no image is stored.
 
 1. Copy the app to an external drive and run it there. Pick the camera that shows your face in colour (a laptop's
    infrared camera is listed as "greyscale / infrared": do not use it).
-2. Enrol in the light you normally work in. Follow the prompts until 100 samples are captured.
+2. Enrol in the light you normally work in. Follow the prompts until 100 samples are captured. Write down the
+   recovery code that is shown afterwards; it is not stored anywhere.
 3. Unlock once. Tick **Testing mode**, then **Do not count failed matches**. That switch can only be turned on
    while the vault is unlocked; without it five rejected trials erase the enrolment. Lock the vault again.
 4. Write down the camera, the room, the lighting and who took part.
@@ -58,6 +65,23 @@ were not counted as a blink.
 
 Thresholds are changed in `biolock/config.py`, from source, and every change has to be stated together with the
 trials that justify it.
+
+## 3a. Check the encrypted vault (once)
+
+These are functional checks, not measurements; note what happened.
+
+1. **Locking encrypts.** Put a few files in `SecureVault` (one large, one in a sub-folder), lock. `SecureVault`
+   disappears and `SecureVault.locked` holds one file per vault file with a random name. Unlock: the files are
+   back, unchanged.
+2. **A file that is open elsewhere.** Keep one vault file open in another program and lock. The app should warn
+   that it could not be encrypted; close the program, lock again, the warning should not come back.
+3. **Pulled out while open.** Unlock, remove the drive without locking, plug it back in, start the app: the vault
+   is sealed again at start-up (no face needed for that).
+4. **Another PC or Windows account.** Unlock there: after the face match the app asks for the recovery code once.
+   A wrong code is refused; the right one opens the vault, and the next unlock on that PC does not ask again.
+5. **A drive enrolled by version 10.** It unlocks with the old enrolment (threshold 35), and afterwards the app
+   offers to renew the enrolment. Renew it, write down the new recovery code, lock: from now on the vault is
+   encrypted and the match uses the embedding matcher. Skipping the offer must leave the drive as it was.
 
 ## 4. Trials
 
@@ -86,6 +110,25 @@ python experiments/summarize_live_logs.py
 
 It prints FAR and FRR with 95 % intervals, where each kind of trial stopped, the rates per lighting and movement
 tag, what other thresholds would have given (from the logged scores), and the cost per attempt.
+
+If the anti-spoofing model file is present, the summary also lists the recorded `spoof_score` per kind of trial:
+how many genuine attempts the passive check would have turned away at the shipped threshold (0.05), and how many
+photo, phone and replay attempts it would have caught. On photographs from outside its training data the network
+rejected more than half of the live faces (`docs/RESULTS.md` section 7), so look at the genuine row first. Only
+switch `"antispoof": "enforce"` on in `config.json` if the genuine attempts with your camera stay below the
+threshold; otherwise leave it recording, or choose `antispoof_max` from your own trials and say so in the report.
+
+## 5a. Evidence folder
+
+```bash
+python experiments/trial_report.py --participants 6 --camera "model" --place "room, lighting"
+```
+
+This copies the log, the summary and a report into `evidence/live_trials/<date>/` together with a manifest
+holding the SHA-256 of each file, so the tables can be traced to the log and the log can be shown to be
+unaltered. The report lists what the log lacks compared with the numbers of section 4 (too few trials of a kind,
+one day only, no attack trials). A folder is never overwritten. Fill in `docs/SESSION_SHEET.md` during each
+session and keep it and the consent forms with the folder.
 
 ## 6. Reporting
 

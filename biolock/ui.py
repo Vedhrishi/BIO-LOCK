@@ -9,7 +9,7 @@ import threading
 import subprocess
 
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 
 import cv2
 from PIL import Image, ImageTk
@@ -346,7 +346,7 @@ class App:
             left = self.ctl.auto_lock_in()
             if left is None:
                 self.timer.config(text='')
-            elif left <= 0:
+            elif left <= 0 and self.worker is None:      # not in the middle of a renewed enrolment
                 self.ctl.lock('idle')
                 winutil.beep_sequence(SOUND_FAIL)
                 self.refresh()
@@ -437,6 +437,8 @@ class App:
         self.b_cam = self._button(self.buttons, 'Change camera', self.pick_camera, fg=MUTED)
         self.b_log = self._button(self.buttons, 'View audit log', self.view_log, fg=MUTED)
         self.b_wipe = self._button(self.buttons, 'Wipe & reset', self.wipe_prompt, fg=RED_L)
+        self.b_upgrade = self._button(self.buttons, 'Renew enrolment (encrypts the vault)', self.upgrade,
+                                      fg=AMBER_L)
 
         bar = tk.Frame(side, bg=SURFACE)
         bar.pack(fill='x', padx=pad, pady=(px(8), 0))
@@ -532,7 +534,7 @@ class App:
         w = (cfg['w_lbph'], cfg['w_hist'], cfg['w_template'])
         mix = 'LBPH only' if w == (1.0, 0.0, 0.0) else 'LBPH %g, histogram %g, template %g' % w
         return (f'Match score = similarity on a 0-100 scale ({mix}); the median of {cfg["match_frames"]} frames '
-                f'must reach {cfg["min_conf"]:g}. It is a score, not a probability.')
+                f'must reach the threshold. It is a score, not a probability.')
 
     def _stage_size(self, event):
         self.painter.target = (max(160, event.width), max(120, event.height))
@@ -602,11 +604,19 @@ class App:
             self._set_steps(S.MODE_VERIFY, 4, -1)
             self._set_progress(1)
             self.b_main.config(text='Open SecureVault', bg=GREEN, fg='#fff')
-            self._pack_buttons(self.b_main, self.b_lock, self.b_log)
-            self._show_text('The vault is unlocked.\n\n'
-                            'Open SecureVault shows your files in Explorer.\n'
-                            'Lock vault hides them again when you have finished.\n\n'
-                            f'It locks itself after {cfg["auto_lock_mins"]:g} minutes without activity here.')
+            if ctl.upgrade_pending:
+                self._pack_buttons(self.b_main, self.b_upgrade, self.b_lock, self.b_log)
+                self._show_text('The vault is unlocked.\n\n'
+                                'This drive was enrolled with BioLock 10: its files are hidden, not encrypted.\n'
+                                'Renew enrolment captures your face again (about a minute) for the newer face\n'
+                                'matcher and encrypts the vault from then on. The files stay where they are.\n\n'
+                                f'It locks itself after {cfg["auto_lock_mins"]:g} minutes without activity here.')
+            else:
+                self._pack_buttons(self.b_main, self.b_lock, self.b_log)
+                self._show_text('The vault is unlocked.\n\n'
+                                'Open SecureVault shows your files in Explorer.\n'
+                                'Lock vault encrypts them again when you have finished.\n\n'
+                                f'It locks itself after {cfg["auto_lock_mins"]:g} minutes without activity here.')
         elif cond == C.NEW:
             self.head.config(text='Welcome\nto BioLock')
             self.rule.config(bg=AMBER)
@@ -628,7 +638,7 @@ class App:
             self.b_main.config(text='Unlock with face ID', bg=ACCENT, fg='#fff')
             self._pack_buttons(self.b_main, self.b_cam, self.b_log, self.b_wipe)
             self._show_text('The drive is locked.\n\n' + steps +
-                            f'  4.  Hold still while your face is matched  (score {cfg["min_conf"]:g} or more)\n\n'
+                            f'  4.  Hold still while your face is matched  (score {ctl.engine.threshold:g} or more)\n\n'
                             f'{ctl.attempts_left} failed face match(es) left before the enrolment and the vault\n'
                             'are erased.')
         else:
@@ -709,6 +719,11 @@ class App:
             self.start(S.MODE_ENROL)
         elif cond == C.LOCKED:
             self.start(S.MODE_VERIFY)
+
+    def upgrade(self):
+        """Re-enrol a version 10 drive with the current matcher (offered only while it is unlocked)."""
+        if self.worker is None and self.ctl.condition() == C.UNLOCKED and self.ctl.upgrade_pending:
+            self.start(S.MODE_ENROL)
 
     def pick_camera(self, then=None):
         dlg = CamPicker(self)
@@ -829,16 +844,21 @@ class App:
         if self._closing:
             return
         if r.outcome == S.OUT_ENROLLED:
-            messagebox.showinfo('Enrolment complete',
-                                f'Your face is enrolled ({r.extra.get("samples_kept", "?")} samples kept).\n'
-                                'The drive is now locked: unlock it with your face to open SecureVault.')
+            self.show_recovery_code(r.extra.get('recovery_code', ''), r.extra.get('samples_kept', '?'))
         elif r.outcome == S.OUT_ACCEPT:
-            pass                                        # the unlocked view says it all
+            if r.extra.get('needs_code'):
+                self.ask_recovery_code()
+            elif self.ctl.upgrade_pending and messagebox.askyesno(
+                    'Renew enrolment',
+                    'This drive was enrolled with BioLock 10: the files in SecureVault are hidden, not encrypted.\n\n'
+                    'Renew the enrolment now? It takes about a minute, uses the newer face matcher and encrypts '
+                    'the vault from then on. Your files stay where they are. You can also do it later.'):
+                self.upgrade()
         elif r.outcome == S.OUT_ERROR:
             messagebox.showerror('BioLock', r.message)
         elif r.outcome == S.OUT_CANCEL:
             pass
-        elif r.outcome == S.OUT_TIMEOUT:
+        elif r.outcome == S.OUT_TIMEOUT or r.failed_stage == 'spoof':
             wait = r.extra.get('cooldown_s', 0)
             messagebox.showwarning(
                 'Not completed', r.message + '\n\nThis is not counted as a failed face match.'
@@ -857,8 +877,49 @@ class App:
             messagebox.showinfo('Rejected (testing mode)', f'Face not recognised. {r.message}\n\n'
                                                            'Lock-out is switched off, so nothing was counted.')
 
+    def show_recovery_code(self, code, kept):
+        """Shown once after enrolment. The code is the only way to read the vault on another PC."""
+        px = self.px
+        win = tk.Toplevel(self.root)
+        win.title('Enrolment complete - recovery code')
+        win.configure(bg=BG)
+        win.transient(self.root)
+        tk.Label(win, text=f'Your face is enrolled ({kept} samples kept).', font=(FONT, 12, 'bold'), fg=FG,
+                 bg=BG).pack(padx=px(24), pady=(px(18), px(6)))
+        tk.Label(win, text='The files in SecureVault are encrypted while the drive is locked. On this PC and\n'
+                           'Windows account your face opens them. On any other PC you also need this recovery\n'
+                           'code, once. Write it down now: it is not stored and cannot be shown again.',
+                 font=(FONT, 9), fg=MUTED, bg=BG, justify='center').pack(padx=px(24))
+        box = tk.Entry(win, font=(MONO, 15, 'bold'), justify='center', fg=AMBER_L, readonlybackground=CARD,
+                       relief='flat', width=32)
+        box.insert(0, code)
+        box.config(state='readonly')
+        box.pack(padx=px(24), pady=px(14), ipady=px(6))
+        tk.Button(win, text='I have written it down', command=win.destroy, bg=ACCENT, fg='#fff', relief='flat',
+                  bd=0, padx=px(18), pady=px(7), font=(FONT, 10, 'bold')).pack(pady=(0, px(18)))
+        win.grab_set()
+        self.root.wait_window(win)
+
+    def ask_recovery_code(self):
+        """The face matched on a PC that has no key for this vault yet."""
+        while self.ctl.needs_code:
+            code = simpledialog.askstring(
+                'Recovery code', 'Your face matched. This PC has not opened this drive before:\n'
+                                 'enter the recovery code from the enrolment (asked once per PC).', parent=self.root)
+            if code is None:
+                self.ctl.lock()
+                break
+            try:
+                self.ctl.unlock_with_code(code)
+            except C.Refused as e:
+                messagebox.showerror('Recovery code', str(e))
+        self.refresh()
+
     def lock(self):
         self.ctl.lock()
+        if getattr(self.ctl, 'last_seal', (0, 0))[1]:
+            messagebox.showwarning('Lock', 'Some files could not be encrypted because another program has them '
+                                           'open. Close them and lock again; until then they stay readable.')
         winutil.beep_sequence(SOUND_FAIL)
         self.refresh()
 
@@ -886,7 +947,7 @@ class App:
             return
         if not messagebox.askyesno('Wipe & reset',
                                    'This permanently deletes:\n\n  -  the face enrolment\n'
-                                   '  -  ALL files in SecureVault\n  -  the audit log and settings\n\n'
+                                   '  -  ALL files in SecureVault\n  -  the audit log, settings and vault keys\n\n'
                                    'It cannot be undone. Continue?', icon='warning', default='no'):
             return
         if messagebox.askyesno('Final confirmation', 'Everything in SecureVault will be lost. Wipe now?',
@@ -908,8 +969,8 @@ class App:
         tk.Label(win, text='BioLock SSD', font=(FONT, 18, 'bold'), fg=FG, bg=BG).pack(pady=(px(26), 0))
         tk.Label(win, text=f'Version {__version__}', font=(FONT, 10), fg=MUTED, bg=BG).pack(pady=(px(2), px(12)))
         tk.Label(win, text='Face-recognition lock for external drives with\nmotion, blink and head-movement '
-                           'liveness cues.\n\nSecureVault is a hidden folder, not an encrypted one.\n'
-                           'Use BitLocker or VeraCrypt if you need encryption.',
+                           'liveness cues.\n\nFiles in SecureVault are encrypted while the drive is locked.\n'
+                           'Keep the recovery code: another PC cannot open the files without it.',
                  font=(FONT, 9), fg=MUTED, bg=BG, justify='center').pack()
         tk.Label(win, text='Pasupuleti Vedh Rishi', font=(FONT, 8), fg=FAINT, bg=BG).pack(pady=(px(16), px(6)))
         tk.Button(win, text='Close', command=win.destroy, bg=CARD, fg=FG, relief='flat', bd=0, padx=px(20),

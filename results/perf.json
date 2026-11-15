@@ -1,150 +1,283 @@
 {
- "version": "10.0",
+ "version": "11.0",
  "machine": {
-  "platform": "Windows-11-10.0.26200-SP0",
-  "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
-  "python": "3.12.4",
+  "platform": "Windows-11-10.0.22631-SP0",
+  "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+  "python": "3.12.0",
   "opencv": "4.10.0",
   "numpy": "2.5.4",
-  "logical_cpus": 20,
-  "opencv_threads": 20,
-  "ram_gb": 15.6,
-  "cpu_mhz": 2400,
-  "cpu": "13th Gen Intel(R) Core(TM) i7-13700H"
+  "logical_cpus": 16,
+  "opencv_threads": 16,
+  "ram_gb": 15.7,
+  "cpu_mhz": 2304,
+  "cpu": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz"
  },
+ "matcher": "sface",
  "steps": {
   "prepare frame (mirror, grey, equalise)": {
-   "median_ms": 0.499,
-   "p95_ms": 0.589,
-   "runs": 1196
+   "median_ms": 0.854,
+   "p95_ms": 1.003,
+   "runs": 708
   },
-  "face detection (half resolution)": {
-   "median_ms": 6.975,
-   "p95_ms": 7.332,
-   "runs": 86
+  "face detection (Haar, half resolution)": {
+   "median_ms": 10.514,
+   "p95_ms": 11.4,
+   "runs": 57
   },
   "eye check for blinks (reduced band)": {
-   "median_ms": 2.434,
-   "p95_ms": 3.205,
-   "runs": 240
+   "median_ms": 2.797,
+   "p95_ms": 3.174,
+   "runs": 210
   },
-  "eye positions for alignment": {
-   "median_ms": 10.969,
-   "p95_ms": 12.001,
-   "runs": 56
+  "five landmarks (YuNet, around the face)": {
+   "median_ms": 11.098,
+   "p95_ms": 11.978,
+   "runs": 55
   },
-  "aligned crop + Tan-Triggs": {
-   "median_ms": 0.324,
-   "p95_ms": 0.731,
-   "runs": 1628
+  "aligned 112x112 crop": {
+   "median_ms": 0.1,
+   "p95_ms": 0.117,
+   "runs": 2000
   },
-  "features of one crop (LBP histogram, HOG)": {
-   "median_ms": 0.516,
-   "p95_ms": 0.537,
-   "runs": 1158
+  "embedding of one crop (SFace)": {
+   "median_ms": 11.921,
+   "p95_ms": 14.19,
+   "runs": 51
   },
-  "comparison with 90 enrolled samples": {
-   "median_ms": 1.056,
-   "p95_ms": 1.195,
-   "runs": 569
+  "comparison with the enrolment centroid (90 samples)": {
+   "median_ms": 0.003,
+   "p95_ms": 0.003,
+   "runs": 2000
   },
-  "whole match of one frame (eyes, crop, score)": {
-   "median_ms": 14.723,
-   "p95_ms": 16.99,
-   "runs": 41
+  "whole match of one frame (landmarks, crop, embedding, score)": {
+   "median_ms": 24.055,
+   "p95_ms": 25.478,
+   "runs": 25
   },
   "presence measure": {
-   "median_ms": 0.115,
-   "p95_ms": 0.121,
+   "median_ms": 0.202,
+   "p95_ms": 0.263,
    "runs": 2000
   },
-  "blink evidence measure": {
-   "median_ms": 0.06,
-   "p95_ms": 0.065,
-   "runs": 2000
+  "passive anti-spoofing network (one face crop)": {
+   "median_ms": 20.678,
+   "p95_ms": 23.219,
+   "runs": 30
+  },
+  "passive anti-spoofing network (five crops in one pass, at the decision)": {
+   "median_ms": 90.063,
+   "p95_ms": 95.688,
+   "runs": 20
   }
  },
  "gallery_samples": 100,
  "memory_mb": {
   "after imports": 44.6,
-  "engine with an enrolled template": 82.4,
-  "after two full sessions": 97.4
+  "engine with an enrolled template": 178.8,
+  "after two full sessions": 187.9,
+  "embedding engine with an enrolled template": 291.7,
+  "after the embedding-matcher sessions": 462.0
  },
  "sessions": {
-  "build template from samples (ms)": 76.6,
+  "build template from samples (ms)": 1218.2,
   "enrol": {
    "outcome": "enrolled",
    "frames": 494,
+   "spoof_frames": 0,
    "simulated_seconds": 16.5,
    "stages": {
     "presence": {
      "frames": 11,
-     "median_ms": 9.02,
-     "p95_ms": 10.87,
-     "frames_per_second": 160.3
+     "median_ms": 9.47,
+     "p95_ms": 10.96,
+     "frames_per_second": 160.5
     },
     "blink": {
      "frames": 40,
-     "median_ms": 7.85,
-     "p95_ms": 15.39,
-     "frames_per_second": 109.2
+     "median_ms": 8.24,
+     "p95_ms": 13.38,
+     "frames_per_second": 117.1
     },
     "head": {
      "frames": 46,
-     "median_ms": 5.37,
-     "p95_ms": 11.74,
-     "frames_per_second": 168.7
+     "median_ms": 5.43,
+     "p95_ms": 11.11,
+     "frames_per_second": 170.9
     },
     "face": {
      "frames": 397,
-     "median_ms": 10.48,
-     "p95_ms": 24.27,
-     "frames_per_second": 74.2
+     "median_ms": 11.77,
+     "p95_ms": 24.44,
+     "frames_per_second": 69.1
     }
    },
-   "all_stages_median_ms": 10.36
+   "all_stages_median_ms": 11.58
   },
   "verify": {
    "outcome": "accept",
    "frames": 112,
+   "spoof_frames": 5,
    "simulated_seconds": 3.7,
    "stages": {
     "presence": {
      "frames": 11,
-     "median_ms": 8.53,
-     "p95_ms": 10.82,
-     "frames_per_second": 170.2
+     "median_ms": 9.74,
+     "p95_ms": 11.58,
+     "frames_per_second": 158.4
     },
     "blink": {
      "frames": 40,
-     "median_ms": 12.9,
-     "p95_ms": 21.49,
-     "frames_per_second": 79.8
+     "median_ms": 14.5,
+     "p95_ms": 28.47,
+     "frames_per_second": 66.2
     },
     "head": {
      "frames": 46,
-     "median_ms": 5.03,
-     "p95_ms": 11.49,
-     "frames_per_second": 179.5
+     "median_ms": 5.31,
+     "p95_ms": 11.03,
+     "frames_per_second": 178.0
     },
     "face": {
      "frames": 15,
-     "median_ms": 26.39,
-     "p95_ms": 29.1,
-     "frames_per_second": 38.3
+     "median_ms": 35.66,
+     "p95_ms": 68.23,
+     "frames_per_second": 23.5
     }
    },
-   "all_stages_median_ms": 9.99
+   "all_stages_median_ms": 10.35
+  }
+ },
+ "drawn_face_seed": 6,
+ "steps_lbph": {
+  "prepare frame (mirror, grey, equalise)": {
+   "median_ms": 0.737,
+   "p95_ms": 1.695,
+   "runs": 632
+  },
+  "face detection (half resolution)": {
+   "median_ms": 10.948,
+   "p95_ms": 16.988,
+   "runs": 49
+  },
+  "eye check for blinks (reduced band)": {
+   "median_ms": 2.941,
+   "p95_ms": 3.786,
+   "runs": 198
+  },
+  "eye positions for alignment": {
+   "median_ms": 12.695,
+   "p95_ms": 15.024,
+   "runs": 48
+  },
+  "aligned crop + Tan-Triggs": {
+   "median_ms": 0.527,
+   "p95_ms": 0.571,
+   "runs": 1137
+  },
+  "features of one crop (LBP histogram, HOG)": {
+   "median_ms": 0.777,
+   "p95_ms": 0.83,
+   "runs": 764
+  },
+  "comparison with 90 enrolled samples": {
+   "median_ms": 2.094,
+   "p95_ms": 2.459,
+   "runs": 282
+  },
+  "whole match of one frame (eyes, crop, score)": {
+   "median_ms": 14.159,
+   "p95_ms": 15.439,
+   "runs": 43
+  },
+  "presence measure": {
+   "median_ms": 0.197,
+   "p95_ms": 0.209,
+   "runs": 2000
+  },
+  "blink evidence measure": {
+   "median_ms": 0.103,
+   "p95_ms": 0.108,
+   "runs": 2000
+  }
+ },
+ "sessions_lbph": {
+  "build template from samples (ms)": 76.9,
+  "enrol": {
+   "outcome": "enrolled",
+   "frames": 494,
+   "spoof_frames": 0,
+   "simulated_seconds": 16.5,
+   "stages": {
+    "presence": {
+     "frames": 11,
+     "median_ms": 8.82,
+     "p95_ms": 11.35,
+     "frames_per_second": 160.4
+    },
+    "blink": {
+     "frames": 40,
+     "median_ms": 8.76,
+     "p95_ms": 14.91,
+     "frames_per_second": 111.6
+    },
+    "head": {
+     "frames": 46,
+     "median_ms": 5.66,
+     "p95_ms": 11.29,
+     "frames_per_second": 166.8
+    },
+    "face": {
+     "frames": 397,
+     "median_ms": 10.99,
+     "p95_ms": 27.67,
+     "frames_per_second": 68.7
+    }
+   },
+   "all_stages_median_ms": 10.87
+  },
+  "verify": {
+   "outcome": "accept",
+   "frames": 112,
+   "spoof_frames": 0,
+   "simulated_seconds": 3.7,
+   "stages": {
+    "presence": {
+     "frames": 11,
+     "median_ms": 9.35,
+     "p95_ms": 10.65,
+     "frames_per_second": 165.1
+    },
+    "blink": {
+     "frames": 40,
+     "median_ms": 13.82,
+     "p95_ms": 22.23,
+     "frames_per_second": 75.7
+    },
+    "head": {
+     "frames": 46,
+     "median_ms": 5.21,
+     "p95_ms": 10.78,
+     "frames_per_second": 177.0
+    },
+    "face": {
+     "frames": 15,
+     "median_ms": 26.47,
+     "p95_ms": 29.38,
+     "frames_per_second": 37.3
+    }
+   },
+   "all_stages_median_ms": 10.38
   }
  },
  "startup": {
-  "import all modules, fresh process (ms)": 221,
-  "create engine, load cascades (ms)": 19.7,
+  "import all modules, fresh process (ms)": 679,
+  "create engine, load cascades (ms)": 31.2,
+  "create embedding engine, load both networks (ms)": 132.1,
   "template file (KB)": 368.3,
-  "create engine and load template (ms)": 70.2,
-  "derive and store key, PBKDF2 600k (ms)": 93,
-  "check key at unlock (ms)": 109,
-  "self-test from source (s)": 1.87,
-  "self-test of the packaged exe (s)": 5.61
+  "create engine and load template (ms)": 48.6,
+  "derive and store key, PBKDF2 600k (ms)": 120,
+  "check key at unlock (ms)": 144,
+  "self-test from source (s)": 3.01,
+  "self-test of the packaged exe (s)": 5.89
  }
 }

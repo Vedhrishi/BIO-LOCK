@@ -26,9 +26,14 @@ OWNER, STRANGER = 6, 17  # seeds of the two drawn identities used throughout (se
 
 def fast_cfg(**overrides):
     """The shipped configuration with shorter time-outs and a smaller enrolment, so tests stay quick."""
-    base = dict(enrol_frames=24, liveness_timeout_s=8, match_timeout_s=3, enrol_timeout_s=40)
+    base = dict(matcher='lbph', enrol_frames=24, liveness_timeout_s=8, match_timeout_s=3, enrol_timeout_s=40)
     base.update(overrides)
     return load_config(path='', use_env=False, overrides=base)
+
+
+def read_bytes(path):
+    with open(path, 'rb') as f:
+        return f.read()
 
 
 @functools.lru_cache(maxsize=None)

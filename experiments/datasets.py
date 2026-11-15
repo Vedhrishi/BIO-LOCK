@@ -29,26 +29,40 @@ from biolock import sim                      # noqa: E402
 from biolock import session as S             # noqa: E402
 
 DATA_HOME = os.path.join(ROOT, 'research', 'data')
+LFW_SCALE = 1.6                              # LFW photographs are enlarged so the face is about 190 px wide
 
 
-def load_lfw(data_home=DATA_HOME, min_faces=20):
+def lfw_files(data_home=DATA_HOME, min_faces=20):
+    """(paths, target, names) of the LFW photographs used here, in the benchmark's fixed order."""
     lfw_dir = os.path.join(data_home, 'lfw_home', 'lfw_funneled')
     if not os.path.isdir(lfw_dir):                              # about 200 MB, once
         from sklearn.datasets import fetch_lfw_people
         fetch_lfw_people(data_home=data_home, min_faces_per_person=min_faces, resize=0.3)
     people = sorted(d for d in os.listdir(lfw_dir) if os.path.isdir(os.path.join(lfw_dir, d)))
-    photos, target, names = [], [], []
+    paths, target, names = [], [], []
     for p in people:
         files = sorted(f for f in os.listdir(os.path.join(lfw_dir, p)) if f.lower().endswith('.jpg'))
         if len(files) < min_faces:
             continue
-        for f in files:
-            photos.append(cv2.imdecode(np.fromfile(os.path.join(lfw_dir, p, f), dtype=np.uint8),
-                                       cv2.IMREAD_GRAYSCALE))
-            target.append(len(names))
+        paths += [os.path.join(lfw_dir, p, f) for f in files]
+        target += [len(names)] * len(files)
         names.append(p)
-    return dict(name='lfw', title='LFW (unconstrained)', photos=np.array(photos, dtype=np.uint8),
-                target=np.array(target), names=names, scale=1.6, k=10, n_imp=150, max_gen=30, live_copies=9,
+    return paths, np.array(target), names
+
+
+def read_photo(path, color=False):
+    return cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR if color else cv2.IMREAD_GRAYSCALE)
+
+
+def load_lfw(data_home=DATA_HOME, min_faces=20, color=False, photos=True):
+    """The LFW subset; with photos=False only the file list and labels (the photographs are read later)."""
+    paths, target, names = lfw_files(data_home, min_faces)
+    if photos:
+        photos = np.array([read_photo(p, color) for p in paths], dtype=np.uint8)
+    else:
+        photos = None
+    return dict(name='lfw', title='LFW (unconstrained)', photos=photos, target=target, names=names,
+                paths=paths, scale=LFW_SCALE, k=10, n_imp=150, max_gen=30, live_copies=9,
                 seeds=(0, 1, 2), multi=(3, 5))
 
 
@@ -88,7 +102,8 @@ def pick_face(boxes, shape):
 
 def face_crop(engine, frame):
     """Run the app's own front end on one frame: (normalised crop, box, eyes found?, faces detected) or None."""
-    _disp, gray, eq = S.prepare(frame)
+    disp, gray, eq = S.prepare(frame)
+    engine.frame = disp                      # the embedding matcher aligns on the colour frame
     boxes = engine.detect_faces(eq)
     if not boxes:
         return None
@@ -196,13 +211,13 @@ _ENGINE = []
 
 
 def _extract_chunk(job):
-    info, folder, idx, with_v9 = job
-    if not _ENGINE:
+    info, folder, idx, with_v9, matcher = job
+    if not _ENGINE or _ENGINE[0][0] != matcher:
         from biolock.config import load_config
-        from biolock.engine import FaceEngine
+        from biolock.deep import make_engine
         cv2.setNumThreads(1)
-        _ENGINE.append(FaceEngine(load_config(path='', use_env=False)))
-    engine = _ENGINE[0]
+        _ENGINE[:] = [(matcher, make_engine(load_config(path='', use_env=False, overrides={'matcher': matcher})))]
+    engine = _ENGINE[0][1]
     D, _ = unstage(info, folder, features=False)
     out = []
     for i in idx:
@@ -215,17 +230,18 @@ def _extract_chunk(job):
     return out
 
 
-def extract_parallel(info, folder, n_photos, idx, workers, with_v9=False, size=100):
+def extract_parallel(info, folder, n_photos, idx, workers, with_v9=False, size=100, matcher='lbph', shape=None):
     """Like extract(), for the photograph indices `idx` only, spread over worker processes.
-    The photographs must have been staged with stage_photos()."""
+    The photographs must have been staged with stage_photos(). `shape` is the engine's crop_shape."""
     from concurrent.futures import ProcessPoolExecutor
-    F = dict(rois=np.zeros((n_photos, size, size), np.uint8), valid=np.zeros(n_photos, bool),
+    shape = tuple(shape or (size, size))
+    F = dict(rois=np.zeros((n_photos,) + shape, np.uint8), valid=np.zeros(n_photos, bool),
              eyes=np.zeros(n_photos, bool), ndet=np.zeros(n_photos, np.int32), boxw=np.zeros(n_photos, np.int32))
     if with_v9:
         F['rois_extra'] = np.zeros((n_photos, size, size), np.uint8)
     chunks = [c for c in np.array_split(np.asarray(idx), max(1, workers * 4)) if len(c)]
     with ProcessPoolExecutor(max_workers=workers) as ex:
-        for part in ex.map(_extract_chunk, [(info, folder, c, with_v9) for c in chunks]):
+        for part in ex.map(_extract_chunk, [(info, folder, c, with_v9, matcher) for c in chunks]):
             for rec in part:
                 if rec[1] is None:
                     continue

@@ -8,17 +8,24 @@
                                     (development halves only, goes to results/quick/, no report)
 
 Steps, in this order:
-    tests             unit tests
-    benchmark_dev     matcher on the development halves + the selection rules (experiments/benchmark.py)
-    calibration       liveness measures on the development halves, simulation (experiments/simulate.py)
-    benchmark_test    matcher on the test halves with the shipped configuration
-    simulation_test   simulated sessions on the test halves
-    perf              timing and memory on this machine (experiments/perf.py)
+    tests                 unit tests
+    benchmark_dev         LBPH matcher on the development halves + its selection rules (experiments/benchmark.py)
+    deep_dev              embedding matcher on the development halves + its threshold rule (benchmark_deep.py)
+    calibration           liveness measures on the development halves, simulation (experiments/simulate.py)
+    benchmark_test        LBPH matcher on the test halves with the shipped configuration
+    deep_test             embedding matcher on the test halves with the shipped threshold
+    simulation_test       simulated sessions on the test halves, shipped (embedding) matcher
+    simulation_test_lbph  the same sessions with the LBPH matcher
+    perf                  timing and memory on this machine, both matchers (experiments/perf.py)
 
 The test halves are only touched if the shipped configuration equals what the selection rules give on
 the development halves. If it does not, this script stops and says which value to change.
 """
 import os
+# The benchmarks run several worker processes; one BLAS thread each keeps the memory use bounded
+# (with the default one thread per CPU OpenBLAS can fail to allocate its buffers).
+for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_v, '1')
 import re
 import sys
 import json
@@ -29,9 +36,12 @@ import subprocess
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
-STEPS = ('tests', 'benchmark_dev', 'calibration', 'benchmark_test', 'simulation_test', 'perf')
-FILES = {'tests': 'tests.json', 'benchmark_dev': 'benchmark_dev.json', 'calibration': 'liveness_calibration_dev.json',
-         'benchmark_test': 'benchmark_test.json', 'simulation_test': 'simulation_test.json', 'perf': 'perf.json'}
+STEPS = ('tests', 'benchmark_dev', 'deep_dev', 'calibration', 'benchmark_test', 'deep_test', 'pad',
+         'simulation_test', 'simulation_test_lbph', 'perf')
+FILES = {'tests': 'tests.json', 'benchmark_dev': 'benchmark_dev.json', 'deep_dev': 'benchmark_deep_dev.json',
+         'calibration': 'liveness_calibration_dev.json', 'benchmark_test': 'benchmark_test.json',
+         'deep_test': 'benchmark_deep_test.json', 'simulation_test': 'simulation_test.json',
+         'simulation_test_lbph': 'simulation_test_lbph.json', 'perf': 'perf.json', 'pad': 'benchmark_pad.json'}
 
 
 def load(out, step, quick=False):
@@ -55,6 +65,21 @@ def run(step, cmd, out):
     print(f'           finished in {time.time() - t:.0f} s, exit code {p.returncode}, log {os.path.relpath(log, ROOT)}',
           flush=True)
     return p.returncode, time.time() - t, log
+
+
+def current_version():
+    with open(os.path.join(ROOT, 'biolock', '__init__.py'), encoding='utf-8') as f:
+        m = re.search(r"__version__\s*=\s*'([^']+)'", f.read())
+    return m.group(1) if m else None
+
+
+def built_version(marker):
+    """Version recorded by the last build: an exe of an older version is not timed as this one."""
+    try:
+        with open(marker, encoding='utf-8') as f:
+            return json.load(f).get('version')
+    except (OSError, ValueError):
+        return None
 
 
 def run_steps(steps, out, quick):
@@ -83,6 +108,30 @@ def run_steps(steps, out, quick):
                          f"  threshold rule {sel.get('threshold', {}).get('chosen_by_rule')}  shipped "
                          f"{sel.get('threshold', {}).get('shipped')}\n"
                          'Change biolock/config.py and run again.')
+        elif step == 'deep_dev':
+            code, _s, _l = run(step, [PY, os.path.join(exp, 'benchmark_deep.py'), '--split', 'dev', '--out', out], out)
+            sel = (load(out, step) or {}).get('selection', {})
+            if code != 0 or not sel.get('shipped_matches_rules'):
+                sys.exit('Stopped before the test halves: the shipped threshold of the embedding matcher is not what '
+                         f"its rule gives on the development halves (rule {sel.get('chosen_by_rule')}, shipped "
+                         f"{sel.get('shipped')}). Change sface_min_conf in biolock/config.py and run again.")
+        elif step == 'deep_test':
+            if quick:
+                continue
+            code, _s, _l = run(step, [PY, os.path.join(exp, 'benchmark_deep.py'), '--split', 'test', '--out', out], out)
+        elif step == 'pad':
+            # needs the optional model file and a copy of CelebA-Spoof, which cannot be redistributed with the
+            # project; without them the step is left out and an earlier result file, if any, is kept
+            if quick:
+                continue
+            code, _s, _l = run(step, [PY, os.path.join(exp, 'benchmark_pad.py'), '--out', out], out)
+            if code == 2:
+                print('           (model or dataset not present: step left out)')
+                code = 0
+        elif step == 'simulation_test_lbph':
+            split = 'dev' if quick else 'test'
+            code, _s, _l = run(step, [PY, os.path.join(exp, 'simulate.py'), '--split', split, '--matcher', 'lbph',
+                                      '--out', out] + q, out)
         elif step == 'calibration':
             code, _s, _l = run(step, [PY, os.path.join(exp, 'simulate.py'), '--calibrate', '--out', out] + q, out)
             cal = (load(out, step) or {}).get('calibration', {})
@@ -96,11 +145,12 @@ def run_steps(steps, out, quick):
             code, _s, _l = run(step, [PY, os.path.join(exp, 'benchmark.py'), '--split', 'test', '--out', out], out)
         elif step == 'simulation_test':
             split = 'dev' if quick else 'test'
-            code, _s, _l = run(step, [PY, os.path.join(exp, 'simulate.py'), '--split', split, '--out', out] + q, out)
+            code, _s, _l = run(step, [PY, os.path.join(exp, 'simulate.py'), '--split', split, '--matcher', 'sface',
+                                      '--out', out] + q, out)
         elif step == 'perf':
             exe = os.path.join(ROOT, 'dist', 'BioLock.exe')
-            marker = os.path.join(ROOT, 'dist', 'BUILD.json')        # written by the build of this version
-            extra = ['--exe', exe] if os.path.isfile(exe) and os.path.isfile(marker) else []
+            marker = os.path.join(ROOT, 'dist', 'BUILD.json')        # written by build.py
+            extra = ['--exe', exe] if os.path.isfile(exe) and built_version(marker) == current_version() else []
             code, _s, _l = run(step, [PY, os.path.join(exp, 'perf.py'), '--out', out] + extra, out)
         else:
             sys.exit(f'unknown step {step!r}')
@@ -150,8 +200,10 @@ def section_scope():
     return '\n'.join([
         '## 1. What these results cover', '',
         table(['Part of the system', 'Status', 'Source'], [
-            ['Identity verification (detection, alignment, LBPH match, threshold)', 'measured',
-             'two public face datasets, test halves, `experiments/benchmark.py`'],
+            ['Identity verification, embedding matcher (shipped since version 11)', 'measured',
+             'two public face datasets, test halves, `experiments/benchmark_deep.py`'],
+            ['Identity verification, LBPH matcher (version 10, still selectable)', 'measured',
+             'the same datasets and halves, `experiments/benchmark.py`'],
             ['Session logic (presence, blink, head movement, match, identity binding)', 'simulated',
              'animated photographs, `experiments/simulate.py`'],
             ['Resistance to photographs / replay', 'simulated for photographs only',
@@ -160,7 +212,7 @@ def section_scope():
             ['Software behaviour (lock-out, wipe, key check, drive rule)', 'unit tests', '`tests/`'],
             ['Real people, a real webcam, printed photos, phones, replayed video', '**not measured**',
              'needs the live trials in `docs/TESTING_GUIDE.md`']]), '',
-        'A simulation is not a measurement of people. Section 5 says what the simulated sessions can and '
+        'A simulation is not a measurement of people. Section 6 says what the simulated sessions can and '
         'cannot show.'])
 
 
@@ -274,9 +326,88 @@ def section_selection(bd, cal):
     return '\n'.join(lines)
 
 
+def rate(a, kind, d=2):
+    """'x % (interval)', or '0 of n (95 % upper bound)' when nothing happened (a resampled interval is then 0-0)."""
+    k, n = (a['false_accepts'], a['impostor_trials']) if kind == 'far' else (a['false_rejects'], a['genuine_trials'])
+    if k == 0 and f'{kind}_wilson' in a:
+        return f"0 of {n:,} (95 % upper bound {pc(a[f'{kind}_wilson'][1], d)})"
+    return f"{pc(a[kind], d)} ({ci(a[f'{kind}_ci'], d)})"
+
+
+def section_deep(dt, dd, bt=None):
+    T = dt['meta']['threshold']
+    lines = ['## 4. Identity verification on the test halves: embedding matcher (shipped)', '',
+             'Since version 11 the face match is made with a face-embedding network. The Haar detection used by the '
+             'liveness steps is unchanged. For the match, YuNet (OpenCV Zoo, `face_detection_yunet_2023mar.onnx`) '
+             'finds five landmarks inside the Haar face box, the face is aligned to 112x112 pixels, and SFace '
+             '(`face_recognition_sface_2021dec.onnx`) turns it into 128 numbers. The score is 100 x the cosine '
+             'similarity to the centroid of the enrolled embeddings; a decision needs the median of the match frames '
+             f'to reach T = {T:g}. Both networks run in OpenCV and are used as published (Apache 2.0).', '',
+             '**Nothing was trained for this project.** The networks were trained by their authors on other data. LFW '
+             'is a common test set for such networks, so these numbers check the shipped pipeline (detection, '
+             'alignment, centroid, threshold) on these datasets; they are not evidence of how the network '
+             'generalises, and they do not measure liveness.', '',
+             'Protocol as in section 2 (same identities, halves and seeds; the gallery is the K enrolment photographs, '
+             'whose embeddings are averaged). A photograph counts as usable when Haar finds a face and YuNet its '
+             'landmarks.']
+    if dd and 'selection' in dd:
+        lines += ['', '**Threshold rule** (development halves, fixed before the test halves were run): the smallest '
+                      'whole number T such that at most 0.1 % of single-photograph impostor probes score T or more, on '
+                      'each development set; the larger of the two is used.', '',
+                  table(['Development set', 'Impostor probes', 'Score exceeded by 0.1 %', 'Rule T'],
+                        [[SHORT.get(n, n), v['rule']['impostor_probes'], f"{v['rule']['score_exceeded_by_0.1pct']:.2f}",
+                          v['rule']['threshold']] for n, v in dd['datasets'].items()]), '',
+                  f"Rule: T = {dd['selection']['chosen_by_rule']}; shipped `sface_min_conf` = "
+                  f"{dd['selection']['shipped']:g}."]
+    rows = []
+    for name in ORDER:
+        ds = dt['datasets'].get(name)
+        if not ds:
+            continue
+        for key, label in (('single', 'one photograph'), ('median5', 'median of 5 photographs')):
+            m = ds.get(key)
+            if not m:
+                continue
+            a = m['at_threshold']
+            rows.append([ds['title'], label, pc(ds['landmarks_found']), m['n_gen'], m['n_imp'], pc(m['eer'], 2),
+                         f"{m['auc']:.4f}", pc(m['tar1']), rate(a, 'far'), rate(a, 'frr', 1)])
+    lines += ['', f'Test halves, at T = {T:g} (95 % intervals from resampling the enrolled identities; when nothing '
+                  'happened, the Wilson upper bound over all trials is given instead):', '',
+              table(['Dataset', 'Decision on', 'Usable photographs', 'Genuine', 'Impostor', 'EER', 'AUC',
+                     'TAR at 1 % FAR', f'FAR at T={T:g}', f'FRR at T={T:g}'], rows)]
+    if dd:
+        rows = []
+        for name in ORDER:
+            t, d = dt['datasets'].get(name), dd['datasets'].get(name)
+            if not t or not d:
+                continue
+            rows.append([t['title'], pc(d['single']['eer'], 2), pc(t['single']['eer'], 2),
+                         pc(d['single']['at_threshold']['far'], 2), pc(t['single']['at_threshold']['far'], 2),
+                         pc(d['single']['at_threshold']['frr']), pc(t['single']['at_threshold']['frr'])])
+        lines += ['', 'Development versus test (one photograph per decision):', '',
+                  table(['Dataset', 'EER dev', 'EER test', 'FAR dev', 'FAR test', 'FRR dev', 'FRR test'], rows)]
+    if bt:
+        rows = []
+        for name in ORDER:
+            t, l = dt['datasets'].get(name), bt['datasets'].get(name)
+            if not t or not l:
+                continue
+            ls = l['galleries']['photos']['single']
+            rows.append([t['title'], pc(ls['eer']), pc(t['single']['eer'], 2), f"{ls['auc']:.3f}",
+                         f"{t['single']['auc']:.4f}", pc(ls['tar1']), pc(t['single']['tar1'])])
+        lines += ['', '**Both matchers on the same test halves** (gallery of K photographs, one photograph per '
+                      'decision; the usable photographs differ slightly because the two front ends differ):', '',
+                  table(['Dataset', 'EER LBPH (v10)', 'EER embedding (v11)', 'AUC LBPH', 'AUC embedding',
+                         'TAR at 1 % FAR LBPH', 'TAR at 1 % FAR embedding'], rows)]
+    return '\n'.join(lines)
+
+
 def section_matcher(bt, bd):
     T = bt['meta']['config']['min_conf']
-    lines = ['## 4. Identity verification on the test halves', '',
+    lines = ['## 5. Identity verification on the test halves: LBPH matcher (version 10)', '',
+             'Version 10 matched with LBPH, as described in the manuscript. It is still in the code '
+             "(`matcher = 'lbph'`) and opens drives enrolled by version 10. Results with its own parameters and "
+             'threshold:', '',
              f"Shipped configuration: LBPH radius {bt['meta']['config']['lbph_radius']}, "
              f"{bt['meta']['config']['lbph_neighbors']} neighbours, grid {bt['meta']['config']['lbph_grid']}x"
              f"{bt['meta']['config']['lbph_grid']}, weights ({bt['meta']['config']['w_lbph']:g}, "
@@ -344,9 +475,12 @@ SCENARIOS = (('genuine', 'enrolled person, all cues'), ('impostor', 'another per
              ('swap_unbound', 'the same with identity binding switched off'))
 
 
-def section_simulation(sim):
+def section_simulation(sim, sim_lbph=None):
     m = sim['meta']
-    lines = ['## 5. Simulated sessions on the test halves (SIMULATION, not live trials)', '',
+    who = {'sface': 'embedding matcher (shipped)', 'lbph': 'LBPH matcher'}.get(m.get('matcher'), 'shipped matcher')
+    lines = ['## 6. Simulated sessions on the test halves (SIMULATION, not live trials)', '',
+             f"Main tables: the {who}, threshold {m.get('threshold', '?')}."
+             + (' The same sessions with the LBPH matcher follow at the end of the section.' if sim_lbph else ''), '',
              'Photographs of the test halves are animated and fed frame by frame to the session code the app runs '
              f"behind the camera, with a clock that advances 1/{m['fps']:g} s per frame. Enrolment is the emulated "
              f"live enrolment of section 2. The simulated person sways {m['sway_px']:g} px during the presence step, "
@@ -389,31 +523,102 @@ def section_simulation(sim):
             lines += ['', 'Sessions that were planned but not run because a photograph did not qualify: '
                       + ', '.join(f'{v} x {labels.get(k, k)}' for k, v in sorted(skipped.items())) + '.']
     lines += ['', 'Intervals here are Wilson 95 % intervals over sessions. The genuine accept rate is mostly the '
-                  'matcher on one unseen photograph per session (compare the FRR for "one photograph" in section 4); '
+                  'matcher on one unseen photograph per session (compare the FRR for "one photograph" in sections 4 '
+                  'and 5); '
                   'it says nothing about how often a live person completes the blink step.', '',
               '"Open eyes not detected steadily" is a property of the Haar eye detector on these photographs (small '
               'or turned faces, glasses). It matters for live use: someone whose open eyes it does not see steadily '
               'cannot complete the blink step. How often that happens in front of a webcam has to be measured live.']
+    if sim_lbph:
+        rows = []
+        for name in ORDER:
+            ds = sim_lbph['datasets'].get(name)
+            if not ds:
+                continue
+            for key, label in SCENARIOS:
+                s = ds['summary'].get(key)
+                if s:
+                    rows.append([TITLES.get(name, name), label, s['n'], s['accepted'],
+                                 f"{pc(s['accept_rate'])} ({ci(s['accept_ci'])})"])
+        lines += ['', f"**The same sessions with the LBPH matcher** (threshold {sim_lbph['meta'].get('threshold', '?')}; "
+                      'liveness steps identical, only the match differs):', '',
+                  table(['Dataset', 'Simulated input', 'Sessions', 'Accepted', 'Accept rate (95 % interval)'], rows)]
+    return '\n'.join(lines)
+
+
+def section_pad(pad):
+    m, sel, lf = pad['meta'], pad['selection'], pad['lfw_live']
+    T = sel['threshold']
+    app, box = pad['crops']['app_crop'], pad['crops']['dataset_box']
+
+    def row(title, x):
+        return [title, x['live'], x['attacks'], f"{x['auc']:.4f}", pc(x['eer'], 2),
+                f"{pc(x['bpcer'], 2)} ({ci(x['bpcer_ci'], 2)})", f"{pc(x['apcer'], 2)} ({ci(x['apcer_ci'], 2)})"]
+
+    lines = ['## 7. Passive anti-spoofing network (pretrained; photographs, not live trials)', '',
+             'Since 11.0 the application can run a network on a few of the match frames that estimates whether the '
+             'face in the picture is a reproduction (a print, a screen, a mask). The network is AENet (ResNet-18) '
+             '**with the weights published by the authors of the CelebA-Spoof dataset**; it was converted to ONNX '
+             'unchanged (`tools/convert_aenet.py`). **Nothing was trained for this project.** The model file is '
+             'licensed by its authors for non-commercial research and education only.', '',
+             f"**What was measured, and on what.** The authors trained the network on the training part of "
+             f"CelebA-Spoof. Of the {m['labels_in_protocol']:,} images of that dataset's intra-dataset test protocol, "
+             f"**{m['images_available']:,} images of {m['subjects']} subjects** were available here (the part of the "
+             f"74-part archive that had been downloaded). The numbers below are for this subset; they are not the "
+             f"dataset's benchmark figures. The subjects were split by position in sorted order into a development "
+             f"half and a test half. Threshold rule (development half): {sel['rule']}; it gives **{T:g}**, the "
+             f"shipped `antispoof_max`. \"Dataset box\" crops the face with the box distributed with the dataset; "
+             f"\"application crop\" uses the box of the application's own detector, which is what the application "
+             f"feeds the network.", '',
+             table(['Crop, half', 'Live images', 'Attack images', 'AUC', 'EER',
+                    f'Live rejected at {T:g}', f'Attacks accepted at {T:g}'],
+                   [row('Dataset box, development', box['dev']), row('Dataset box, test', box['test']),
+                    row('Application crop, development', app['dev']), row('Application crop, test', app['test'])]), '',
+             f"The application's detector found no face in {app['test']['no_face']} of the {app['test']['images']} "
+             f"test images; those are not in the table (the application does not match without a face).", '',
+             'Attack images of the test half accepted, by type (application crop):', '',
+             table(['Type', 'Images', 'Accepted'],
+                   [[k, v['attacks'], f"{v['accepted']} ({pc(v['apcer'], 2)}, {ci(v['apcer_ci'], 2)})"]
+                    for k, v in app['test_by_type'].items()]), '',
+             f"**Live photographs from another source.** The {lf['scored']:,} photographs of the LFW test half (all "
+             f"live, none of them from CelebA-Spoof) were scored the same way: **{pc(lf['bpcer'])} "
+             f"({ci(lf['bpcer_ci'])}) were rejected at {T:g}**; the median spoof probability was "
+             f"{lf['median_spoof_probability']:.3f} and the 90th percentile {lf['quantiles']['90']:.3f}.", '',
+             '**What this means.** Inside the dataset it was trained on, the network separates live images from '
+             'attacks well. On live photographs from elsewhere it rejects a large share, so its score does not '
+             'transfer to other cameras and picture sources without re-calibration. For that reason the application '
+             'ships with `antispoof` = `log`: the score is written to `logs/attempts.csv` (`spoof_score`) for every '
+             'verification and **does not affect the decision**. Setting `enforce` makes a score of '
+             f'{T:g} or more reject the attempt (not counted as a failed match). Whether the network helps at a '
+             'webcam, and at which threshold, can only be found out with the live trials of '
+             '`docs/TESTING_GUIDE.md`; no attack-detection rate is claimed for the application.']
     return '\n'.join(lines)
 
 
 def section_perf(perf):
     mc = perf['machine']
-    lines = ['## 6. Speed and memory', '',
+    lines = ['## 8. Speed and memory', '',
              f"Machine: {mc.get('cpu', mc.get('processor', 'unknown CPU'))}, {mc['logical_cpus']} logical CPUs, "
              f"{mc.get('ram_gb', '?')} GB RAM, {mc['platform']}, Python {mc['python']}, OpenCV {mc['opencv']}. "
-             'Frames are 640x480 with one face about 270 px wide. Other machines will differ.', '',
-             table(['Step', 'Median', '95th percentile'],
-                   [[k, f"{v['median_ms']:.2f} ms", f"{v['p95_ms']:.2f} ms"] for k, v in perf['steps'].items()])]
-    for mode, title in (('enrol', 'enrolment'), ('verify', 'verification')):
-        s = perf['sessions'].get(mode)
-        if not s:
-            continue
-        lines += ['', f"Processing per frame during a complete simulated {title} ({s['frames']} frames, "
-                      f"{s['simulated_seconds']:g} s at 30 frames/s):", '',
-                  table(['Stage', 'Frames', 'Median per frame', '95th percentile', 'Frames per second possible'],
-                        [[k, v['frames'], f"{v['median_ms']:.1f} ms", f"{v['p95_ms']:.1f} ms", f"{v['frames_per_second']:.0f}"]
-                         for k, v in s['stages'].items()])]
+             'Frames are 640x480 with one drawn face about 270 px wide. Other machines will differ.']
+    blocks = [('Embedding matcher (shipped)', perf['steps'], perf['sessions'])]
+    if perf.get('steps_lbph'):
+        blocks.append(('LBPH matcher (version 10)', perf['steps_lbph'], perf['sessions_lbph']))
+    elif perf.get('matcher') == 'lbph':
+        blocks = [('LBPH matcher', perf['steps'], perf['sessions'])]
+    for title_m, steps_m, sessions_m in blocks:
+        lines += ['', f'**{title_m}**', '',
+                  table(['Step', 'Median', '95th percentile'],
+                        [[k, f"{v['median_ms']:.2f} ms", f"{v['p95_ms']:.2f} ms"] for k, v in steps_m.items()])]
+        for mode, title in (('enrol', 'enrolment'), ('verify', 'verification')):
+            s = sessions_m.get(mode)
+            if not s:
+                continue
+            lines += ['', f"Processing per frame during a complete simulated {title} ({s['frames']} frames, "
+                          f"{s['simulated_seconds']:g} s at 30 frames/s):", '',
+                      table(['Stage', 'Frames', 'Median per frame', '95th percentile', 'Frames per second possible'],
+                            [[k, v['frames'], f"{v['median_ms']:.1f} ms", f"{v['p95_ms']:.1f} ms",
+                              f"{v['frames_per_second']:.0f}"] for k, v in s['stages'].items()])]
     lines += ['', table(['Memory', 'MB'], [[k, v] for k, v in perf['memory_mb'].items()]), '',
               table(['Start-up and one-off costs', 'Value'], [[k, v] for k, v in perf['startup'].items()
                                                              if k != 'build template from samples (ms)']
@@ -424,8 +629,11 @@ def section_perf(perf):
 
 def build_report(out):
     bd, bt = load(out, 'benchmark_dev'), load(out, 'benchmark_test')
+    dd, dt = load(out, 'deep_dev'), load(out, 'deep_test')
     cal, sim, perf, tests = (load(out, k) for k in ('calibration', 'simulation_test', 'perf', 'tests'))
-    version = (bt or bd or {}).get('meta', {}).get('version', '?')
+    sim_lbph = load(out, 'simulation_test_lbph')
+    pad = load(out, 'pad')
+    version = (dt or bt or bd or {}).get('meta', {}).get('version', '?')
     parts = [f'# BioLock {version}: measured results', '',
              f'Written by `python evaluate.py` on {datetime.date.today().isoformat()}. Every number below is read '
              'from the JSON files that command puts in `results/`; none was typed in. Run it again to check them.', '',
@@ -434,31 +642,36 @@ def build_report(out):
         parts += ['', section_protocol(bt)]
     if bd:
         parts += ['', section_selection(bd, cal)]
-    if bt:
-        parts += ['', section_matcher(bt, bd)]
-    else:
-        parts += ['', '## 4. Identity verification on the test halves', '', 'Not run yet.']
-    parts += ['', section_simulation(sim) if sim else '## 5. Simulated sessions\n\nNot run yet.']
-    parts += ['', section_perf(perf) if perf else '## 6. Speed and memory\n\nNot run yet.']
+    parts += ['', section_deep(dt, dd, bt) if dt else '## 4. Embedding matcher on the test halves\n\nNot run yet.']
+    parts += ['', section_matcher(bt, bd) if bt else '## 5. LBPH matcher on the test halves\n\nNot run yet.']
+    parts += ['', section_simulation(sim, sim_lbph) if sim else '## 6. Simulated sessions\n\nNot run yet.']
+    parts += ['', section_pad(pad) if pad else '## 7. Passive anti-spoofing network\n\nNot measured: the optional model file or the CelebA-Spoof images were not present when this report was written.']
+    parts += ['', section_perf(perf) if perf else '## 8. Speed and memory\n\nNot run yet.']
     if tests:
-        parts += ['', '## 7. Unit tests', '',
+        parts += ['', '## 9. Unit tests', '',
                   f"{tests['ran']} tests, {'all passed' if tests['ok'] else 'FAILURES'}"
                   + (f" ({tests['skipped']} skipped)" if tests.get('skipped') else '')
                   + f", {tests['seconds']:.0f} s, Python {tests['python']}. They use drawn faces and fake cameras: "
                     'they check that the software does what it is meant to (median decision, lock-out and wipe, key '
                     'check, drive rule, template file checks), not how well it recognises people.']
-    parts += ['', '## 8. What is still missing', '',
+    parts += ['', '## 10. What is still missing', '',
               '- Live trials with people and a webcam: genuine users, other people, a printed photograph, a phone '
               'screen, a replayed video. Until those exist there is no measured liveness or presentation-attack '
               'rate for this system, and the three liveness thresholds of section 3 are unconfirmed.',
               '- The datasets are photographs taken on different occasions, which is harder than one person in '
               'front of one webcam, and the Olivetti set is small. Treat the matcher numbers as a benchmark of '
               'the method, not as the accuracy a user will see.',
+              '- No presentation-attack detector was trained for this project. The pretrained network of section 7 '
+              'is only recorded, not enforced, because its score did not transfer to photographs from another '
+              'source; the embedding matcher itself recognises faces and does not tell a face from a photograph '
+              'or a screen of that face.',
               '- All timings are from one machine.', '',
-              '## 9. Reproduce', '', '```bash', 'pip install -r requirements.txt -r requirements-dev.txt',
+              '## 11. Reproduce', '', '```bash', 'pip install -r requirements.txt -r requirements-dev.txt',
               'python evaluate.py', '```', '',
               'The datasets are downloaded through scikit-learn on first use (about 200 MB, cached in '
-              '`research/data/`). All random choices are seeded.', '']
+              '`research/data/`). All random choices are seeded. Section 7 additionally needs the optional model '
+              'file (`tools/convert_aenet.py`) and a copy of CelebA-Spoof (`experiments/benchmark_pad.py --data`), '
+              'which its licence does not allow to be redistributed; without them that step is left out.', '']
     return '\n'.join(parts)
 
 
@@ -507,9 +720,30 @@ def sim_sentence(sim):
     return '; '.join(b for b in bits if b) + ' sessions'
 
 
+def deep_summary(dt):
+    """README rows for the shipped embedding matcher."""
+    T = dt['meta']['threshold']
+    ds = [dt['datasets'][n] for n in ORDER if n in dt['datasets']]
+    rows = [['Equal-error rate'] + [pc(d['single']['eer'], 2) for d in ds],
+            [f'Impostor photographs accepted at the shipped threshold ({T:g})']
+            + [rate(d['single']['at_threshold'], 'far') for d in ds],
+            ['Genuine photographs rejected at the shipped threshold']
+            + [rate(d['single']['at_threshold'], 'frr', 1) for d in ds],
+            ['Equal-error rate when the median of 5 photographs decides']
+            + [pc(d['median5']['eer'], 2) if 'median5' in d else 'n/a' for d in ds]]
+    return ['**Identity verification, embedding matcher (shipped since version 11)**, test halves of two public '
+            'face datasets, through the app\'s own front end, threshold chosen on the development halves. One '
+            'photograph per decision, gallery of K photographs:', '',
+            table([''] + [d['title'] for d in ds], rows), '',
+            '- The two networks (YuNet, SFace from the OpenCV Zoo) were trained by their authors on other data and '
+            'are used unchanged. LFW is a common test set for such networks: this checks the shipped pipeline, not '
+            'how the network generalises, and it says nothing about photographs or screens held up to the camera.', '']
+
+
 def summary_block(out):
     """What README.md says about the results."""
     bt, sim, perf = load(out, 'benchmark_test'), load(out, 'simulation_test'), load(out, 'perf')
+    dt = load(out, 'deep_test')
     if not bt:
         return 'Not run yet.'
     T = bt['meta']['config']['min_conf']
@@ -525,9 +759,10 @@ def summary_block(out):
             + [pc(live(d)['median5']['eer']) if 'median5' in live(d) else 'n/a' for d in ds],
             ['Equal-error rate, version 9 matcher -> version 10 (gallery of K photographs)']
             + [f"{pc(d['v9_baseline']['single']['eer'])} -> {pc(d['galleries']['photos']['single']['eer'])}" for d in ds]]
-    lines = ['**Identity verification**, test halves of two public face datasets, through the app\'s own code. '
-             'Parameters were chosen on the development halves only. One photograph per decision, enrolment '
-             'emulating the app\'s 100 frames, 95 % intervals in brackets:', '',
+    lines = deep_summary(dt) if dt else []
+    lines += ['**LBPH matcher of version 10** (still selectable), same halves. Parameters were chosen on the '
+              'development halves only. One photograph per decision, enrolment emulating the app\'s 100 frames, '
+              '95 % intervals in brackets:', '',
              table([''] + [d['title'] for d in ds], rows), '',
              '- The matcher works on controlled photographs and rejects about half of the genuine ones on '
              'unconstrained press photographs at this threshold. A webcam session is closer to the controlled case, '
@@ -535,7 +770,8 @@ def summary_block(out):
              else '- How often a genuine photograph is rejected depends strongly on the conditions.',
              '- ' + fusion_finding(bt)]
     if sim:
-        lines.append('- **Simulated sessions** (animated photographs of the test halves, not people): '
+        who = 'embedding matcher' if sim['meta'].get('matcher') == 'sface' else 'LBPH matcher'
+        lines.append(f'- **Simulated sessions** (animated photographs of the test halves, not people; {who}): '
                      + sim_sentence(sim) + '.')
         tried = [ds.get('photographs_tried_for_a_blinking_role') or {} for ds in sim['datasets'].values()]
         total = sum(sum(t.values()) for t in tried)
@@ -544,18 +780,31 @@ def summary_block(out):
             lines.append(f'- The eye check that the blink step depends on did not see the open eyes steadily in '
                          f'{unseen} of {total} photographs tried ({pc(unseen / total, 0)}). Whether that also '
                          f'happens with a webcam has to be found out in the live trials.')
+    pad = load(out, 'pad')
+    if pad:
+        x, lf, T = pad['crops']['app_crop']['test'], pad['lfw_live'], pad['selection']['threshold']
+        lines.append(f"- **Passive anti-spoofing network** (pretrained AENet of the CelebA-Spoof authors, nothing "
+                     f"trained here; {pad['meta']['images_available']:,} available images of that dataset's test "
+                     f"set, test half): at the threshold {T:g}, {pc(x['apcer'], 2)} of the attack images were "
+                     f"accepted and {pc(x['bpcer'], 2)} of the live images rejected. On live photographs from "
+                     f"another source (LFW) it rejected {pc(lf['bpcer'])}, so it is **recorded in the log only** "
+                     f"and does not decide; no attack-detection rate is claimed for the application.")
     if perf and 'verify' in perf.get('sessions', {}):
         st = perf['sessions']['verify']['stages']
         mc = perf['machine']
+        mem = perf['memory_mb'].get('after the embedding-matcher sessions', perf['memory_mb']['after two full sessions'])
         lines.append(f"- **Speed** on a {mc.get('cpu', 'test machine')}: {st['blink']['median_ms']:.0f} ms per frame in "
                      f"the blink step and {st['face']['median_ms']:.0f} ms per frame while matching; "
-                     f"{perf['memory_mb']['after two full sessions']:.0f} MB of memory.")
+                     f"{mem:.0f} MB of memory.")
     return '\n'.join(lines)
 
 
 def wording_block(out):
-    """Section 3 of docs/PAPER_ALIGNMENT.md: a paragraph the manuscript can use, with the measured numbers."""
-    bt, sim = load(out, 'benchmark_test'), load(out, 'simulation_test')
+    """Section 3 of docs/PAPER_ALIGNMENT.md: a paragraph the manuscript can use, with the measured numbers.
+    The manuscript describes the LBPH design of version 10, so the paragraph is about that matcher; the
+    embedding matcher of version 11 gets a separate, clearly marked note."""
+    bt, sim = load(out, 'benchmark_test'), load(out, 'simulation_test_lbph') or load(out, 'simulation_test')
+    dt = load(out, 'deep_test')
     if not bt:
         return 'Not run yet.'
     o, lf = bt['datasets'].get('olivetti'), bt['datasets'].get('lfw')
@@ -581,7 +830,7 @@ def wording_block(out):
          f"with the weights (0.45, 0.20, 0.35) the equal-error rate was {pc(w(o, 'manuscript')['eer'])} and "
          f"{pc(w(lf, 'manuscript')['eer'])}, against {pc(w(o, 'shipped')['eer'])} and {pc(w(lf, 'shipped')['eer'])} "
          f"for LBPH alone (gallery of K photographs).") if man_worse else
-        'The comparison of fusion weights on the test halves is in RESULTS.md section 4; state it as measured.',
+        'The comparison of fusion weights on the test halves is in RESULTS.md section 5; state it as measured.',
         f"Compared with the earlier matcher (LBPH radius 1, 8x8 grid, histogram equalisation) the equal-error rate "
         f"went from {pc(o['v9_baseline']['single']['eer'])} to {pc(o['galleries']['photos']['single']['eer'])} "
         f"(Olivetti) and from {pc(lf['v9_baseline']['single']['eer'])} to "
@@ -590,7 +839,32 @@ def wording_block(out):
         + (f" Sessions built from animated photographs were used only to check the session logic: "
            f"{sim_sentence(sim)}. A replayed video that shows the blinks and the head movement is not "
            f"distinguished from a person by these cues." if sim else '')]
-    return '\n'.join('> ' + t for t in text)
+    out_text = '\n'.join('> ' + t for t in text)
+    if dt and 'olivetti' in dt['datasets'] and 'lfw' in dt['datasets']:
+        o2, l2, T2 = dt['datasets']['olivetti']['single'], dt['datasets']['lfw']['single'], dt['meta']['threshold']
+        out_text += ('\n\nOnly if the manuscript is extended to the later version (it describes version 10): '
+                     'version 11 replaced LBPH by a pretrained face-embedding network (YuNet landmarks and SFace from '
+                     'the OpenCV Zoo, used unchanged; not trained for this work). On the same test halves its '
+                     f"equal-error rate was {pc(o2['eer'], 2)} (Olivetti) and {pc(l2['eer'], 2)} (LFW); at its "
+                     f"threshold ({T2:g}) the impostor photographs accepted were {rate(o2['at_threshold'], 'far')} "
+                     f"(Olivetti) and {rate(l2['at_threshold'], 'far')} (LFW), and the genuine photographs rejected "
+                     f"{rate(o2['at_threshold'], 'frr', 1)} and {rate(l2['at_threshold'], 'frr', 1)}. LFW is a "
+                     'common test set for such networks, so these numbers are not evidence of generalisation.')
+    pad = load(out, 'pad')
+    if pad:
+        x, lf, T = pad['crops']['app_crop']['test'], pad['lfw_live'], pad['selection']['threshold']
+        out_text += ('\n\nAlso only for version 11: a pretrained presentation-attack network (AENet with the '
+                     'weights released by the CelebA-Spoof authors; not trained for this work) was run inside the '
+                     f"application code on the {pad['meta']['images_available']:,} available images of the "
+                     f"CelebA-Spoof intra-dataset test set ({pad['meta']['subjects']} subjects, split into a "
+                     f"development and a test half). On the test half, at the threshold fixed on the development "
+                     f"half ({T:g}), {pc(x['apcer'], 2)} ({ci(x['apcer_ci'], 2)}) of {x['attacks']:,} attack images "
+                     f"were accepted and {pc(x['bpcer'], 2)} ({ci(x['bpcer_ci'], 2)}) of {x['live']} live images "
+                     f"rejected. On {lf['scored']:,} live photographs from another source (LFW) it rejected "
+                     f"{pc(lf['bpcer'])}. This is an intra-dataset result on a subset; because the score did not "
+                     'transfer, the network is only logged by the application and no attack-detection rate may '
+                     'be stated for the system.')
+    return out_text
 
 
 def fill(path, name, text, inline=False):

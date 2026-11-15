@@ -125,6 +125,42 @@ class LoggerTests(H.TempDirCase, unittest.TestCase):
         self.assertEqual(len(self.rows()), 1)
         self.assertEqual(list(self.rows()[0].keys()), M.FIELDS)
 
+    def test_version_10_log_gets_the_matcher_column_and_keeps_its_rows(self):
+        os.makedirs(os.path.dirname(self.path))
+        old = dict.fromkeys(M.FIELDS_V10, '')
+        old.update(timestamp='2026-11-12T18:16:36', app_version='10.0', mode='verify', outcome='accept',
+                   score='37.9', min_conf='35.0')
+        with open(self.path, 'w', newline='', encoding='utf-8') as f:
+            w = csv.DictWriter(f, fieldnames=M.FIELDS_V10)
+            w.writeheader()
+            w.writerow(old)
+        self.log.log_result(result(), self.cfg, trial_label='genuine', matcher='sface', threshold=55.0)
+        names = os.listdir(os.path.dirname(self.path))
+        self.assertFalse(any(n.startswith('attempts_legacy_') for n in names), names)
+        rows = self.rows()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(list(rows[0].keys()), M.FIELDS)
+        self.assertEqual((rows[0]['matcher'], rows[0]['score'], rows[0]['min_conf']), ('lbph', '37.9', '35.0'))
+        self.assertEqual((rows[1]['matcher'], float(rows[1]['min_conf'])), ('sface', 55.0))
+
+    def test_log_without_the_spoof_column_gets_it_and_keeps_its_rows(self):
+        os.makedirs(os.path.dirname(self.path))
+        old = dict.fromkeys(M.FIELDS_NO_SPOOF, '')
+        old.update(timestamp='2026-11-13T10:00:00', app_version='11.0', mode='verify', outcome='accept',
+                   score='81.0', matcher='sface', min_conf='55.0')
+        with open(self.path, 'w', newline='', encoding='utf-8') as f:
+            w = csv.DictWriter(f, fieldnames=M.FIELDS_NO_SPOOF)
+            w.writeheader()
+            w.writerow(old)
+        r = result()
+        r.spoof_score = 0.0312
+        self.log.log_result(r, self.cfg, matcher='sface', threshold=55.0)
+        self.assertFalse(any(n.startswith('attempts_legacy_') for n in os.listdir(os.path.dirname(self.path))))
+        rows = self.rows()
+        self.assertEqual(list(rows[0].keys()), M.FIELDS)
+        self.assertEqual((rows[0]['matcher'], rows[0]['score'], rows[0]['spoof_score']), ('sface', '81.0', ''))
+        self.assertAlmostEqual(float(rows[1]['spoof_score']), 0.0312, places=4)
+
     def test_unwritable_log_does_not_raise(self):
         with mock.patch('builtins.open', side_effect=PermissionError):
             self.assertIsNone(M.MetricsLogger(os.path.join(self.tmp, 'x', 'a.csv')).log_result(result(), self.cfg))
@@ -222,11 +258,46 @@ class SummariserTests(H.TempDirCase, unittest.TestCase):
         self.assertIn('attack_photo', text)
         self.assertIn('20.0%', text)                                       # FRR: 1 of 5 genuine
         with open(out_json) as f:
-            summary = json.load(f)
-        self.assertAlmostEqual(summary['overall']['FRR'], 0.2)
-        self.assertEqual(summary['overall']['FAR'], 0.0)
-        sweep = {s['threshold']: s for s in summary['threshold_sweep']}
+            summary = json.load(f)['by_matcher']
+        self.assertEqual(list(summary), ['lbph'])                          # fast_cfg uses the LBPH matcher
+        self.assertAlmostEqual(summary['lbph']['overall']['FRR'], 0.2)
+        self.assertEqual(summary['lbph']['overall']['FAR'], 0.0)
+        sweep = {s['threshold']: s for s in summary['lbph']['threshold_sweep']}
         self.assertEqual(sweep[20]['FRR'], 0.0)                            # at 20 the rejected genuine would pass
+
+    def test_matchers_are_summarised_separately(self):
+        path = os.path.join(self.tmp, 'logs', 'attempts.csv')
+        log, cfg = M.MetricsLogger(path), H.fast_cfg()
+        log.log_result(result('reject', 'match', 30.0, 30.0), cfg, trial_label='genuine', matcher='lbph', threshold=35.0)
+        for _ in range(2):
+            log.log_result(result('accept', '', 80.0, 80.0), cfg, trial_label='genuine', matcher='sface', threshold=55.0)
+        out_json = os.path.join(self.tmp, 'summary.json')
+        code, text = self.run_script(path, '--json', out_json)
+        self.assertEqual(code, 0)
+        self.assertIn('different matchers', text)
+        with open(out_json) as f:
+            summary = json.load(f)['by_matcher']
+        self.assertEqual(sorted(summary), ['lbph', 'sface'])
+        self.assertEqual(summary['lbph']['overall']['FRR'], 1.0)
+        self.assertEqual(summary['sface']['overall']['FRR'], 0.0)
+        self.assertIn(55, [s['threshold'] for s in summary['sface']['threshold_sweep']])
+
+    def test_spoof_scores_are_summarised_per_label(self):
+        path = os.path.join(self.tmp, 'logs', 'attempts.csv')
+        log, cfg = M.MetricsLogger(path), H.fast_cfg()
+        for label, outcome, p in (('genuine', 'accept', 0.01), ('genuine', 'accept', 0.40),
+                                  ('attack_photo', 'accept', 0.98), ('attack_photo', 'reject', None)):
+            r = result(outcome, '' if outcome == 'accept' else 'match', 80.0, 80.0)
+            r.spoof_score = p
+            log.log_result(r, cfg, trial_label=label, matcher='sface', threshold=55.0)
+        out_json = os.path.join(self.tmp, 'summary.json')
+        code, text = self.run_script(path, '--json', out_json)
+        self.assertEqual(code, 0)
+        self.assertIn('anti-spoofing score', text)
+        with open(out_json) as f:
+            rows = {g['trial_label']: g for g in json.load(f)['by_matcher']['sface']['spoof_score']}
+        self.assertEqual((rows['genuine']['n'], rows['genuine']['flagged']), (2, 1))
+        self.assertEqual((rows['attack_photo']['n'], rows['attack_photo']['flagged']), (1, 1))
 
     def test_empty_log(self):
         code, text = self.run_script(os.path.join(self.tmp, 'missing.csv'))

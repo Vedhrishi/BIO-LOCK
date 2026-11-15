@@ -57,6 +57,7 @@ class Store:
         self.log_file = os.path.join(self.lock_dir, 'audit.log')
         self.snap_dir = os.path.join(self.lock_dir, 'snapshots')
         self.vault_dir = os.path.join(self.base, 'SecureVault')
+        self.locked_dir = os.path.join(self.base, 'SecureVault.locked')     # the encrypted files
         self.logs_dir = os.path.join(self.base, 'logs')
         self.letter = winutil.drive_letter(self.base)
 
@@ -179,10 +180,11 @@ class Store:
     def wipe(self, include_vault=True):
         """Application-level removal of BioLock's authentication artefacts (and, optionally, the vault).
         This deletes files; it does not overwrite the underlying storage sectors."""
-        if include_vault and os.path.isdir(self.vault_dir):
-            winutil.set_hidden(self.vault_dir, False)
-            shutil.rmtree(self.vault_dir, ignore_errors=True)
-        names = ('face_model.npz', 'vault.key', 'state.json', 'audit.log', 'config.json', 'drive.id') \
+        for folder in (self.vault_dir, self.locked_dir) if include_vault else ():
+            if os.path.isdir(folder):
+                winutil.set_hidden(folder, False)
+                shutil.rmtree(folder, ignore_errors=True)
+        names = ('face_model.npz', 'vault.key', 'vault.pub', 'vault.slots', 'state.json', 'audit.log', 'config.json', 'drive.id') \
             + LEGACY_MODEL_FILES
         for n in names:
             p = os.path.join(self.lock_dir, n)

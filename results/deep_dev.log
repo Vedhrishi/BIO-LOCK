@@ -1,0 +1,6 @@
+Olivetti / ORL (controlled): 20 identities, usable 96.5% | EER 0.00% AUC 1.0000 TAR@1%FAR 100.0% | at T=55: FAR 0.08% [0.00-0.19]  FRR 0.0% [0.0-0.0] | rule T 55 (19s)
+    median of 5: EER 0.00%  FAR 0.00%  FRR 0.0%
+LFW (unconstrained): 31 identities, usable 98.7% | EER 0.16% AUC 0.9997 TAR@1%FAR 99.8% | at T=55: FAR 0.00% [0.00-0.00]  FRR 0.4% [0.1-0.7] | rule T 40 (61s)
+    median of 5: EER 0.00%  FAR 0.00%  FRR 0.0%
+rule chooses T = 55; shipped sface_min_conf = 55; match: True
+saved (61s)

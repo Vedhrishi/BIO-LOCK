@@ -28,7 +28,6 @@ import subprocess
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DIST = os.path.join(ROOT, 'dist')
 WORK = os.path.join(ROOT, 'build')
-EXCLUDE = ('matplotlib', 'scipy', 'pandas', 'IPython', 'pytest', 'sklearn', 'psutil.tests')
 REFUSAL_TITLE = 'BioLock cannot run here'
 
 README_FIRST = """BioLock {version} - complete package
@@ -41,8 +40,15 @@ BioLock.exe                   single file; unpacks itself on every start, so it 
 Windows SmartScreen:          More info -> Run anyway (the program is not code-signed)
 
 First use: Begin face enrolment, pick the camera that shows your face in colour, follow the prompts.
-SecureVault is a hidden folder, not an encrypted one. A drive enrolled with version 9 has to be wiped and
-enrolled again (move your files out with version 9 first).
+Afterwards a recovery code is shown once: write it down. The files in SecureVault are encrypted while the
+drive is locked; on this PC your face opens them, on another PC the recovery code is asked for once.
+A drive enrolled with version 10 opens as before; after the unlock BioLock offers to renew the enrolment,
+which switches it to the newer face matcher and encrypts the vault. A drive enrolled with version 9 has to
+be wiped and enrolled again (move your files out with version 9 first).
+
+The program contains an optional anti-spoofing network whose score is only recorded in the attempt log.
+That model file is licensed by its authors for NON-COMMERCIAL research and education only
+(source\\biolock\\models\\README.md); the MIT licence of BioLock does not cover it.
 
 source\\                       source code, tests, experiments and documents:
                               docs\\RESULTS.md          measured results and how they were obtained
@@ -62,15 +68,13 @@ def sha256(path):
 
 
 def pyinstaller(name, onefile, log):
-    cmd = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--windowed', '--name', name,
-           '--onefile' if onefile else '--onedir', '--collect-data', 'cv2', '--hidden-import', 'cv2.face',
-           '--distpath', DIST, '--workpath', WORK, '--specpath', WORK]
-    for mod in EXCLUDE:
-        cmd += ['--exclude-module', mod]
-    cmd.append(os.path.join(ROOT, 'main.py'))
+    """Build with BioLock.spec (it leaves out the parts of OpenCV, Pillow and the Haar cascades the app never uses)."""
+    cmd = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--distpath', DIST, '--workpath', WORK,
+           os.path.join(ROOT, 'BioLock.spec')]
+    env = dict(os.environ, BIOLOCK_BUILD='onefile' if onefile else 'onedir')
     print(f'building {name} ({"one file" if onefile else "one folder"}) ...', flush=True)
     t = time.time()
-    p = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+    p = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env)
     if p.returncode != 0:
         sys.exit(f'PyInstaller failed for {name}; see build.log')
     return round(time.time() - t, 1)
@@ -133,9 +137,9 @@ def source_files():
     """Files for the source folder of the complete archive: what git tracks or would track."""
     out = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], cwd=ROOT,
                          capture_output=True, text=True).stdout.splitlines()
-    skip = ('HANDOFF.md',)                                  # working notes, not part of the project
+    skip = ('HANDOFF.md', 'PROJECT_OVERVIEW.md')            # working notes, not part of the project
     return sorted(f for f in out if os.path.isfile(os.path.join(ROOT, f)) and f not in skip
-                  and not f.startswith(('dist/', 'build/')))
+                  and not f.startswith(('dist/', 'build/', 'assistant_notes/')))
 
 
 def make_zips(version):
