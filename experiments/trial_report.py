@@ -32,6 +32,10 @@ for p in (HERE, ROOT):
 import summarize_live_logs as SL                    # noqa: E402
 from biolock import __version__                     # noqa: E402
 from biolock import metrics as M                    # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import freeze_protocol as FP                        # noqa: E402
+
+PROTOCOL_ROOT = ROOT    # where protocol/FREEZE.json is looked for (the tests point it elsewhere)
 
 MIN_TRIALS = 30         # per kind of trial, docs/TESTING_GUIDE.md section 4
 
@@ -105,6 +109,13 @@ def main():
         f.write(text)
 
     missing, counts, days = shortfalls(trials, a.participants)
+    freeze = FP.load(PROTOCOL_ROOT)
+    deviations = FP.check(PROTOCOL_ROOT, trials)
+    if freeze is not None:
+        before = [r for r in trials if r.get('timestamp', '') and r['timestamp'][:19] < freeze['frozen_at'][:19]]
+        if before:
+            deviations.insert(0, f'{len(before)} logged attempt(s) were made before the protocol was frozen '
+                                 f'({freeze["frozen_at"][:16]}): they are not part of the pre-registered study.')
     stamps = sorted(r['timestamp'] for r in trials if r.get('timestamp'))
     versions = sorted({r.get('app_version', '') for r in trials})
     matchers = sorted({r.get('matcher', '') or 'lbph' for r in trials})
@@ -126,12 +137,22 @@ def main():
         f'- Place and lighting: {a.place or "not stated"}.']
     if a.notes:
         lines.append(f'- Notes: {a.notes}')
-    lines += ['', '## 2. Limits of this data', '']
+    lines += ['', '## 2. Pre-registered protocol', '']
+    if freeze is None:
+        lines.append('- **No protocol was frozen** (`protocol/FREEZE.json` is missing). Nothing shows that the '
+                     'settings and the analysis were fixed before these trials; report them as exploratory.')
+    else:
+        lines.append(f"- Frozen {freeze['frozen_at']} at commit `{freeze['git_commit']}` "
+                     f"(`{freeze['protocol']}`, application {freeze['app_version']}).")
+        lines += [f'- **Deviation:** {d}' for d in deviations] or [
+            '- No deviation: the code, the models, the settings and the analysis are those of the freeze, and every '
+            'attempt was made after it with the frozen version and settings.']
+    lines += ['', '## 3. Limits of this data', '']
     lines += [f'- {m}' for m in missing] or ['- The log meets the minimum numbers of the plan.']
     lines += ['- Rates are given with 95 % Wilson intervals; with 30 trials, 0 errors still allows a true rate of '
               'about 11 %.',
-              '', '## 3. Tables', '', '```', text.rstrip(), '```', '',
-              '## 4. Files', '',
+              '', '## 4. Tables', '', '```', text.rstrip(), '```', '',
+              '## 5. Files', '',
               '- `attempts.csv`: the log as written by the application, one row per attempt, unedited.',
               '- `summary.txt`, `summary.json`: the tables above.',
               '- `MANIFEST.json`: SHA-256 of each file, the tool version and the machine.',
@@ -147,10 +168,17 @@ def main():
                 'first_trial': stamps[0] if stamps else None, 'last_trial': stamps[-1] if stamps else None,
                 'participants': a.participants, 'camera': a.camera, 'place': a.place, 'notes': a.notes,
                 'shortfalls': missing,
+                'protocol_freeze': None if freeze is None else {k: freeze[k] for k in ('frozen_at', 'git_commit',
+                                                                                     'app_version')},
+                'protocol_deviations': deviations,
                 'sha256': {n: sha256(os.path.join(out, n)) for n in names}}
     with open(os.path.join(out, 'MANIFEST.json'), 'w', encoding='utf-8', newline='\n') as f:
         json.dump(manifest, f, indent=1)
     print(f'{len(trials)} trials written to {out}')
+    if freeze is None:
+        print('  note: no protocol was frozen before these trials')
+    for d in deviations or []:
+        print('  deviation: ' + d)
     for m in missing:
         print('  note: ' + m)
     return 0

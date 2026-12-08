@@ -1,6 +1,6 @@
 # BioLock 11.0: measured results
 
-Written by `python evaluate.py` on 2026-11-15. Every number below is read from the JSON files that command puts in `results/`; none was typed in. Run it again to check them.
+Written by `python evaluate.py` on 2026-12-08. Every number below is read from the JSON files that command puts in `results/`; none was typed in. Run it again to check them.
 
 ## 1. What these results cover
 
@@ -390,7 +390,7 @@ Processing per frame during a complete simulated verification (112 frames, 3.7 s
 
 ## 9. Unit tests
 
-191 tests, all passed, 128 s, Python 3.12.0. They use drawn faces and fake cameras: they check that the software does what it is meant to (median decision, lock-out and wipe, key check, drive rule, template file checks), not how well it recognises people.
+200 tests, all passed, 124 s, Python 3.12.0. They use drawn faces and fake cameras: they check that the software does what it is meant to (median decision, lock-out and wipe, key check, drive rule, template file checks), not how well it recognises people.
 
 ## 10. What is still missing
 

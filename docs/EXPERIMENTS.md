@@ -23,6 +23,7 @@ halves. `python evaluate.py --quick` runs a small subset of every step to check 
 | `experiments/simulate.py --matcher lbph` | The same sessions with the LBPH matcher | `results/simulation_test_lbph.json` |
 | `experiments/perf.py` | Time per step and per frame for both matchers, memory, start-up, on the machine it runs on | `results/perf.json` |
 | `experiments/summarize_live_logs.py` | Summary of the live trials logged by the app (`logs/attempts.csv`) | printed tables |
+| `tools/freeze_protocol.py` | Freezes the study protocol before the live trials: SHA-256 of the protocol, the code, the models and the analysis scripts, and the settings, with the git commit | `protocol/FREEZE.json` |
 | `experiments/trial_report.py` | Dated evidence folder for the live trials: copy of the log, summary, report with the shortfalls against the plan, SHA-256 manifest | `evidence/live_trials/<date>/` |
 
 Shared code: `experiments/datasets.py` (loading the two datasets, the dev/test split, turning a photograph into

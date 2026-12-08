@@ -39,6 +39,8 @@ Nothing is logged per frame, and no image is stored.
 
 ## 2. Before you start
 
+0. **Freeze the protocol first.** Fill in `docs/STUDY_PROTOCOL.md`, run `python tools/freeze_protocol.py`, then
+   commit and push `protocol/FREEZE.json`. Trials logged before that commit are reported as not part of the study.
 1. Copy the app to an external drive and run it there. Pick the camera that shows your face in colour (a laptop's
    infrared camera is listed as "greyscale / infrared": do not use it).
 2. Enrol in the light you normally work in. Follow the prompts until 100 samples are captured. Write down the

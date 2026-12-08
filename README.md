@@ -131,7 +131,9 @@ python experiments/summarize_live_logs.py
 ```
 
 turns the log into FAR, FRR and per-attack tables, and `python experiments/trial_report.py` files them with the
-untouched log and its hashes as a dated evidence folder. Three liveness thresholds were set from simulation and still
+untouched log and its hashes as a dated evidence folder. The study is pre-registered: its protocol
+([`docs/STUDY_PROTOCOL.md`](docs/STUDY_PROTOCOL.md)), the settings and the analysis code are frozen with
+`python tools/freeze_protocol.py` before the first trial, and the report lists every deviation from that freeze. Three liveness thresholds were set from simulation and still
 have to be confirmed by those trials.
 
 ## Tests
@@ -140,7 +142,7 @@ have to be confirmed by those trials.
 python -m unittest discover -s tests -t .
 ```
 
-<!-- tests:start -->191 tests.<!-- tests:end --> They use drawn faces and fake cameras, so they run without a webcam, a dataset or a network connection.
+<!-- tests:start -->200 tests.<!-- tests:end --> They use drawn faces and fake cameras, so they run without a webcam, a dataset or a network connection.
 They check that the software behaves as described, not how well it recognises people.
 
 ## What the encryption protects, and what it does not
@@ -194,7 +196,8 @@ evaluate.py             runs all of them and writes docs/RESULTS.md
 build.py                builds the exe and the archives
 tests/                  unit tests
 research/               the parameter search behind the matcher
-docs/                   RESULTS, TESTING_GUIDE, SESSION_SHEET, PAPER_ALIGNMENT, EXPERIMENTS, HISTORY
+docs/                   RESULTS, STUDY_PROTOCOL, TESTING_GUIDE, SESSION_SHEET, PAPER_ALIGNMENT, EXPERIMENTS, HISTORY
+protocol/               the frozen study protocol (FREEZE.json, written by tools/freeze_protocol.py)
 results/                raw output of evaluate.py
 ```
 
