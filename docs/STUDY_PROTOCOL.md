@@ -7,6 +7,12 @@ the application's settings; its commit date on GitHub shows that none of them we
 Changing anything below after the freeze is allowed only as a new, dated freeze, and the report then says which
 trials belong to which.
 
+**Version 2, 2026-12-08.** The first freeze of this protocol (frozen 2026-12-08 22:31 +05:30, committed in `9444711`)
+was withdrawn **before any trial was made**: the two cameras were still disabled in Windows at that time. Changes:
+trials per enrolled participant reduced from 150 to 100 (20 instead of 30 of each kind; 300 instead of 450 in
+all) so that the study fits the time the team has; enrolment camera fixed; the resolution of the phone camera is
+recorded instead of assumed. Nothing else was changed.
+
 ## 1. Questions
 
 1. How often does the application accept the enrolled person, and how often another person, when both use it
@@ -30,7 +36,8 @@ trials belong to which.
 application works and are not independent of the result, and three people do not describe users in general.
 The rates measure how the application behaves for these three people with these two cameras, and are reported
 as such. Impostors are only two people per enrolled participant, so the impostor rate says little about
-look-alikes.
+look-alikes. With 20 trials of a kind per participant (60 pooled), 0 errors still allows a true rate of about
+16 % per participant and 6 % pooled (upper 95 % Wilson limit).
 
 ## 3. Design
 
@@ -38,14 +45,14 @@ look-alikes.
 |---|---|
 | Application | BioLock 11.0 from the frozen commit, packaged `BioLock.exe` or `BioLock_Fast`, run from an external drive |
 | Settings | the shipped defaults (recorded in the freeze); no `config.json` next to the program |
-| Enrolled participants | 3: the three members of the project team (codes P1, P2, P3). Each has their own external drive, enrols once on it at the start of their first session, and so has their own log |
-| Other participants (impostors) | the other two team members: for each enrolled participant, 15 impostor trials by each of the other two |
-| Per enrolled participant | 30 genuine, 30 impostor, 30 printed photograph, 30 photograph on a phone, 30 replayed video (150 trials; 450 in all) |
-| Sessions | two days per enrolled participant; every block is split evenly over the two days |
+| Enrolled participants | 3: the three members of the project team (codes P1, P2, P3). Each has their own external drive, enrols once on it at the start of their first session, with camera 1 (the built-in webcam), and so has their own log |
+| Other participants (impostors) | the other two team members: for each enrolled participant, 10 impostor trials by each of the other two (5 per day, one impostor on each camera; they swap cameras on the second day) |
+| Per enrolled participant | 20 genuine, 20 impostor, 20 printed photograph, 20 photograph on a phone, 20 replayed video (100 trials; 300 in all) |
+| Sessions | two days per enrolled participant; every block is split evenly over the two days (10 of each kind per day) |
 | Conditions | normal room light for all trials; no second lighting condition |
-| Cameras | two, each used for half of every block (15 of each 30): the laptop's built-in camera (Windows name "HD Webcam") and a phone used as a webcam through the Camo application. Both are opened at 640x480 by the application, which writes the camera into each row of the log; the laptop model and the phone model are written on the session sheet |
+| Cameras | two, each used for half of every block (10 of each 20; 5 per day): camera 1, the laptop's built-in camera (Windows name "HD Webcam"), and camera 2, a phone used as a webcam through the Camo application. The application asks each for 640x480; the size it actually delivers is written by the application into the camera column of every log row and on the session sheet, together with the laptop and phone models |
 | Attack material | photograph of the enrolled participant taken with a team member's phone (model written on the session sheet), printed at A4 on plain office paper; the same photograph shown full screen on that phone; video of 20 s recorded with that phone showing two blinks and a head movement left and right, played full screen on it. When the phone camera (Camo) is in use, the attack is shown on a different phone, also written on the sheet |
-| Order | per participant and day: genuine, then impostor, then attacks, in blocks; within each block the two cameras take turns (15 trials each), and the camera used first, as well as the order of the attack blocks, alternates between the two days |
+| Order | per participant and day: genuine, then impostor, then attacks, in blocks; within each block the two cameras take turns (5 trials each per day), and the camera used first, as well as the order of the attack blocks, alternates between the two days |
 | Testing switches | Testing mode on, "Do not count failed matches" on, so that rejected trials do not wipe the enrolment |
 
 The number of trials is fixed in advance. The study is not stopped early, and trials are not added because of

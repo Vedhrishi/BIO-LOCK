@@ -8,8 +8,10 @@ P2, ...); the list that links codes to names stays with the person responsible a
 |---|---|
 | Date, start and end time | |
 | Place (room, window / lamp, time of day) | |
-| PC and camera model, resolution | |
-| External drive used (type, size) | |
+| PC model | |
+| Camera 1: built-in webcam (Windows name, resolution shown by the app) | |
+| Camera 2: phone through Camo (phone model, Camo version, resolution shown by the app) | |
+| External drive used, and whose (P1 / P2 / P3; type, size) | |
 | Application version (window title or `BioLock.exe --selftest`) | |
 | Person running the session | |
 
@@ -20,19 +22,17 @@ P2, ...); the list that links codes to names stays with the person responsible a
 | P1 | | | |
 | P2 | | | |
 | P3 | | | |
-| P4 | | | |
-| P5 | | | |
 
 ## Blocks of trials
 
 One row per block of consecutive attempts with the same label. The application logs each attempt; this table
 says who was in front of the camera, which the log cannot know.
 
-| Time | Enrolled user | Who or what was presented | Trial label set in the app | Lighting / movement tag | Attempts | Remarks |
-|---|---|---|---|---|---|---|
-| | | | | | | |
-| | | | | | | |
-| | | | | | | |
+| Time | Enrolled user | Camera (1 / 2) | Who or what was presented | Trial label set in the app | Lighting / movement tag | Attempts | Remarks |
+|---|---|---|---|---|---|---|---|
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
 
 ## Attack material used
 
@@ -41,6 +41,7 @@ says who was in front of the camera, which the log cannot know.
 | Printed photograph | |
 | Photograph on a screen | |
 | Replayed video | |
+| Second phone, used for attacks while the phone is the camera | |
 
 ## Anything that went wrong
 
