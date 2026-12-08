@@ -49,6 +49,17 @@ class FreezeTests(H.TempDirCase, unittest.TestCase):
         self.assertEqual(fz['settings']['sface_min_conf'], 55.0)
         self.assertEqual(FP.check(self.root), [])
 
+    def test_line_endings_of_a_checkout_are_not_a_change(self):
+        freeze(self.root)
+        path = os.path.join(self.root, FP.PROTOCOL)
+        data = H.read_bytes(path).replace(b'\r\n', b'\n')
+        with open(path, 'wb') as f:
+            f.write(data.replace(b'\n', b'\r\n'))           # as a Windows checkout writes it
+        self.assertEqual(FP.check(self.root), [])
+        with open(path, 'wb') as f:
+            f.write(data + b'\nA late change.\n')
+        self.assertIn('`docs/STUDY_PROTOCOL.md` has changed since the freeze.', FP.check(self.root))
+
     def test_a_freeze_is_never_replaced(self):
         freeze(self.root)
         before = H.read_bytes(os.path.join(self.root, FP.FREEZE))

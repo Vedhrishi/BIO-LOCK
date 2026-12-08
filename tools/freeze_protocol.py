@@ -36,7 +36,13 @@ LOGGED_SETTINGS = {'matcher': 'matcher', 'match_frames_cfg': 'match_frames', 'mo
                    'enrol_frames': 'enrol_frames'}
 
 
+TEXT = ('.py', '.md')    # hashed with CRLF read as LF: git checks them out either way (.gitattributes text=auto)
+
+
 def sha256(path):
+    if path.lower().endswith(TEXT):
+        with open(path, 'rb') as f:
+            return hashlib.sha256(f.read().replace(b'\r\n', b'\n')).hexdigest()
     h = hashlib.sha256()
     with open(path, 'rb') as f:
         for block in iter(lambda: f.read(1 << 20), b''):
