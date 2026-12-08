@@ -390,7 +390,7 @@ Processing per frame during a complete simulated verification (112 frames, 3.7 s
 
 ## 9. Unit tests
 
-200 tests, all passed, 124 s, Python 3.12.0. They use drawn faces and fake cameras: they check that the software does what it is meant to (median decision, lock-out and wipe, key check, drive rule, template file checks), not how well it recognises people.
+202 tests, all passed, 208 s, Python 3.12.0. They use drawn faces and fake cameras: they check that the software does what it is meant to (median decision, lock-out and wipe, key check, drive rule, template file checks), not how well it recognises people.
 
 ## 10. What is still missing
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Turn the live-trial log into a dated evidence folder.
 
-    python experiments/trial_report.py [--csv logs/attempts.csv] [--out evidence/live_trials/<date>]
+    python experiments/trial_report.py [--csv logs/attempts.csv | --csv P1=log1.csv P2=log2.csv ...]
+                                       [--out evidence/live_trials/<date>]
                                        [--participants N] [--camera "..."] [--place "..."] [--notes "..."]
 
 The folder holds an untouched copy of the log, the summary tables (text and JSON), a report that states what
@@ -14,6 +15,7 @@ says so in its first section.
 """
 import io
 import os
+import csv
 import sys
 import json
 import shutil
@@ -71,9 +73,41 @@ def shortfalls(trials, participants):
     return out, counts, days
 
 
+def parse_logs(items):
+    """[(code, path)] from the --csv values: a bare path (one log, no code) or CODE=path per participant."""
+    logs = []
+    for item in items:
+        code, sep, path = item.partition('=')
+        if not sep or (len(code) == 2 and code[1] == ':' and code[0].isalpha()):   # a bare path (or a drive)
+            code, path = '', item
+        if code and not code.replace('-', '').replace('_', '').isalnum():
+            raise ValueError(f'Participant code "{code}": use letters, digits, - or _ only.')
+        if not os.path.isfile(path):
+            raise ValueError(f'No log at {path}.')
+        logs.append((code, path))
+    codes = [c for c, _p in logs]
+    if len(logs) > 1 and (not all(codes) or len(set(codes)) != len(codes)):
+        raise ValueError('With several logs, give each one a different code: --csv P1=path P2=path ...')
+    return logs
+
+
+def write_pooled(path, logs):
+    """All rows of the logs, in the given order, with a first column `participant` = the code of the log."""
+    fields, rows = ['participant'], []
+    for code, p in logs:
+        for r in M.load_attempts(p):
+            fields += [k for k in r if k not in fields]
+            rows.append(dict(r, participant=code))
+    with open(path, 'w', newline='', encoding='utf-8') as f:
+        w = csv.DictWriter(f, fieldnames=fields, restval='')
+        w.writeheader()
+        w.writerows(rows)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[1])
-    ap.add_argument('--csv', default=os.path.join(ROOT, 'logs', 'attempts.csv'))
+    ap.add_argument('--csv', nargs='+', default=[os.path.join(ROOT, 'logs', 'attempts.csv')],
+                    help='the log; or one log per enrolled participant as CODE=path (e.g. P1=E:/logs/attempts.csv)')
     ap.add_argument('--out', default=None)
     ap.add_argument('--participants', type=int, default=None, help='people who took part (enrolled and others)')
     ap.add_argument('--camera', default='', help='camera model')
@@ -81,10 +115,18 @@ def main():
     ap.add_argument('--notes', default='', help='anything else a reader should know')
     a = ap.parse_args()
 
-    rows = M.load_attempts(a.csv)
+    try:
+        logs = parse_logs(a.csv)
+    except ValueError as e:
+        print(e)
+        return 1
+    rows = []
+    for code, path in logs:
+        rows += [dict(r, participant=code) if code else r for r in M.load_attempts(path)]
     trials = [r for r in rows if r.get('trial_label') in M.TRIAL_LABELS and r.get('mode') != 'enrol']
     if not trials:
-        print(f'No labelled trials in {a.csv}. Do the trials of docs/TESTING_GUIDE.md first (Testing mode on).')
+        print(f'No labelled trials in {", ".join(p for _c, p in logs)}. Do the trials of docs/TESTING_GUIDE.md '
+              'first (Testing mode on).')
         return 1
     now = datetime.datetime.now()
     out = a.out or os.path.join(ROOT, 'evidence', 'live_trials', now.strftime('%Y-%m-%d_%H%M'))
@@ -94,7 +136,15 @@ def main():
     os.makedirs(out, exist_ok=True)
 
     log_copy = os.path.join(out, 'attempts.csv')
-    shutil.copyfile(a.csv, log_copy)
+    originals = []
+    if len(logs) == 1 and not logs[0][0]:
+        shutil.copyfile(logs[0][1], log_copy)
+    else:
+        for code, path in logs:                     # each log untouched, then the pooled log
+            name = f'attempts_{code}.csv'
+            shutil.copyfile(path, os.path.join(out, name))
+            originals.append(name)
+        write_pooled(log_copy, logs)
     buf = io.StringIO()
     summary_json = os.path.join(out, 'summary.json')
     argv = sys.argv
@@ -132,7 +182,8 @@ def main():
         f'({len(days)} day(s): {", ".join(days)}).',
         '- By kind: ' + ', '.join(f'{k} {counts[k]}' for k in M.TRIAL_LABELS) + '.',
         f'- Application version(s): {", ".join(versions) or "?"}; matcher: {", ".join(matchers)}.',
-        f'- Participants: {a.participants if a.participants is not None else "not stated"}.',
+        f'- Participants: {a.participants if a.participants is not None else "not stated"}'
+        + (f'; enrolled participants (one log each): {", ".join(c for c, _p in logs)}.' if originals else '.'),
         f'- Camera: {a.camera or "; ".join(cameras) or "not stated"}.',
         f'- Place and lighting: {a.place or "not stated"}.']
     if a.notes:
@@ -153,7 +204,12 @@ def main():
               'about 11 %.',
               '', '## 4. Tables', '', '```', text.rstrip(), '```', '',
               '## 5. Files', '',
-              '- `attempts.csv`: the log as written by the application, one row per attempt, unedited.',
+              *(['- `attempts.csv`: the log as written by the application, one row per attempt, unedited.']
+                if not originals else
+                [f'- `attempts_<code>.csv` ({", ".join(originals)}): the log of each enrolled participant\'s '
+                 'drive as written by the application, one row per attempt, unedited.',
+                 '- `attempts.csv`: the rows of those logs one after the other, with a first column `participant` '
+                 'added; the tables are computed from it.']),
               '- `summary.txt`, `summary.json`: the tables above.',
               '- `MANIFEST.json`: SHA-256 of each file, the tool version and the machine.',
               '- Keep the signed consent forms and the session sheet (`docs/SESSION_SHEET.md`) with this folder; '
@@ -161,10 +217,10 @@ def main():
     with open(os.path.join(out, 'REPORT.md'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(lines))
 
-    names = ['attempts.csv', 'summary.txt', 'summary.json', 'REPORT.md']
+    names = originals + ['attempts.csv', 'summary.txt', 'summary.json', 'REPORT.md']
     manifest = {'generated': now.isoformat(timespec='seconds'), 'tool': 'experiments/trial_report.py',
                 'biolock_version': __version__, 'python': sys.version.split()[0], 'platform': platform.platform(),
-                'source_log': os.path.abspath(a.csv), 'trials': len(trials), 'by_label': counts, 'days': days,
+                'source_logs': {code or 'log': os.path.abspath(p) for code, p in logs}, 'trials': len(trials), 'by_label': counts, 'days': days,
                 'first_trial': stamps[0] if stamps else None, 'last_trial': stamps[-1] if stamps else None,
                 'participants': a.participants, 'camera': a.camera, 'place': a.place, 'notes': a.notes,
                 'shortfalls': missing,

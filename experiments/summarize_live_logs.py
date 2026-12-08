@@ -65,6 +65,16 @@ def spoof_rows(trials):
     return out
 
 
+def label_rows(trials, field):
+    """Per value of `field` (participant, camera) and trial label: attempts and acceptances."""
+    out = []
+    for key in sorted({r.get(field, '') for r in trials}):
+        for g in M.liveness_breakdown([r for r in trials if r.get(field, '') == key]):
+            out.append({field: key or '-', 'trial_label': g['trial_label'], 'n': g['n'], 'accepted': g['accepted'],
+                        'accept_rate': g['accept_rate'], 'accept_ci': g['accept_ci']})
+    return out
+
+
 def report(name, trials):
     """Print the tables for the trials of one matcher; returns them as a dict."""
     print(f'\n===== matcher: {name}  ({len(trials)} trials) =====')
@@ -83,6 +93,18 @@ def report(name, trials):
     table('By lighting / movement tag', ['lighting', 'movement', 'genuine', 'non-genuine', 'FRR', '95% CI', 'FAR',
                                          '95% CI'],
           rate_rows(cond, ['lighting_condition', 'movement_condition']))
+
+    groups = {}
+    for field, title in (('participant', 'enrolled participant'), ('camera', 'camera')):
+        if len({r.get(field, '') for r in trials}) < 2:
+            continue        # one value only: the overall tables already are this table
+        g = M.summarize_by(trials, (field,))
+        table(f'By {title}', [title, 'genuine', 'non-genuine', 'FRR', '95% CI', 'FAR', '95% CI'], rate_rows(g, [field]))
+        acc = label_rows(trials, field)
+        table(f'Accepted per trial label, by {title}', [title, 'label', 'n', 'accepted', 'accept rate', '95% CI'],
+              [[x[field], x['trial_label'], x['n'], x['accepted'], pct(x['accept_rate']), ci(x['accept_ci'])]
+               for x in acc])
+        groups[field] = {'rates': g, 'per_label': acc}
 
     used = sorted({r['min_conf'] for r in trials if r.get('min_conf')})
     sweep = M.threshold_sweep(trials, SWEEP.get(name, SWEEP['lbph']))
@@ -112,8 +134,8 @@ def report(name, trials):
         print('  For genuine trials "at or above" is how many the check would have turned away; for attack trials, '
               'how many it would have caught.')
 
-    return {'overall': overall, 'per_label': live, 'by_condition': cond, 'threshold_sweep': sweep,
-            'spoof_score': spoof}
+    return {'overall': overall, 'per_label': live, 'by_condition': cond, 'by_group': groups,
+            'threshold_sweep': sweep, 'spoof_score': spoof}
 
 
 def main():

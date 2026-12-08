@@ -7,8 +7,6 @@ the application's settings; its commit date on GitHub shows that none of them we
 Changing anything below after the freeze is allowed only as a new, dated freeze, and the report then says which
 trials belong to which.
 
-Fill in the fields marked **[to decide]** before freezing.
-
 ## 1. Questions
 
 1. How often does the application accept the enrolled person, and how often another person, when both use it
@@ -28,20 +26,26 @@ Fill in the fields marked **[to decide]** before freezing.
 - Genuine attempts: accepted in most attempts; the blink step is the expected main cause of rejections (the eye
   check did not see open eyes steadily in 16 % of dataset photographs in simulation).
 
+**Known limits of this design, stated now:** the three participants are the authors. They know how the
+application works and are not independent of the result, and three people do not describe users in general.
+The rates measure how the application behaves for these three people with these two cameras, and are reported
+as such. Impostors are only two people per enrolled participant, so the impostor rate says little about
+look-alikes.
+
 ## 3. Design
 
 | Item | Value |
 |---|---|
 | Application | BioLock 11.0 from the frozen commit, packaged `BioLock.exe` or `BioLock_Fast`, run from an external drive |
 | Settings | the shipped defaults (recorded in the freeze); no `config.json` next to the program |
-| Enrolled participants | at least 5 **[to decide: number]**; each enrols once at the start of their first session |
-| Other participants (impostors) | at least 3, each attempting against at least 2 enrolled participants |
-| Per enrolled participant | 30 genuine, 30 impostor, 30 printed photograph, 30 photograph on a phone or tablet, 30 replayed video |
-| Sessions | at least two days per enrolled participant; genuine trials split evenly over the days |
-| Conditions | normal room light for all trials; **[to decide: a second lighting condition or none]** |
-| Camera | **[to decide: model]**, 640x480 as opened by the application |
-| Attack material | photograph taken with **[to decide: phone model]**, printed at **[size]** on **[paper]**; shown on **[device]**; video of 20 s recorded with **[device]** showing two blinks and a head movement left and right, played full screen |
-| Order | per participant and day: genuine, then impostor, then attacks, in blocks; the order of the attack blocks rotates from day to day |
+| Enrolled participants | 3: the three members of the project team (codes P1, P2, P3). Each has their own external drive, enrols once on it at the start of their first session, and so has their own log |
+| Other participants (impostors) | the other two team members: for each enrolled participant, 15 impostor trials by each of the other two |
+| Per enrolled participant | 30 genuine, 30 impostor, 30 printed photograph, 30 photograph on a phone, 30 replayed video (150 trials; 450 in all) |
+| Sessions | two days per enrolled participant; every block is split evenly over the two days |
+| Conditions | normal room light for all trials; no second lighting condition |
+| Cameras | two, each used for half of every block (15 of each 30): the laptop's built-in camera (Windows name "HD Webcam") and a phone used as a webcam through the Camo application. Both are opened at 640x480 by the application, which writes the camera into each row of the log; the laptop model and the phone model are written on the session sheet |
+| Attack material | photograph of the enrolled participant taken with a team member's phone (model written on the session sheet), printed at A4 on plain office paper; the same photograph shown full screen on that phone; video of 20 s recorded with that phone showing two blinks and a head movement left and right, played full screen on it. When the phone camera (Camo) is in use, the attack is shown on a different phone, also written on the sheet |
+| Order | per participant and day: genuine, then impostor, then attacks, in blocks; within each block the two cameras take turns (15 trials each), and the camera used first, as well as the order of the attack blocks, alternates between the two days |
 | Testing switches | Testing mode on, "Do not count failed matches" on, so that rejected trials do not wipe the enrolment |
 
 The number of trials is fixed in advance. The study is not stopped early, and trials are not added because of
@@ -58,11 +62,15 @@ the results.
 
 ## 5. Analysis (fixed now, run unchanged afterwards)
 
-`python experiments/trial_report.py`, which runs `experiments/summarize_live_logs.py` on the untouched log:
+`python experiments/trial_report.py --participants 3 --csv P1=<log of P1> P2=<log of P2> P3=<log of P3>`, which
+keeps each log unedited and runs `experiments/summarize_live_logs.py` on their concatenation:
 
 - FRR = genuine attempts not accepted / genuine attempts; FAR = impostor attempts accepted / impostor attempts;
-  for each attack kind, attacks accepted / attacks of that kind. Each with its 95 % Wilson interval.
-- Rates per enrolled participant as well as pooled, so that one participant cannot dominate unnoticed.
+  for each attack kind, attacks accepted / attacks of that kind. Each with its 95 % Wilson interval. FAR and the
+  attack rates are read from the `impostor` and `attack_*` rows of the per-label tables; the "FAR" column of the
+  overall and per-group tables counts impostors and attacks together and is reported only under that name.
+- Rates per enrolled participant and per camera as well as pooled, so that one participant or one camera cannot
+  dominate unnoticed.
 - Where attempts stopped, per trial label; time to decision; recorded spoof score per trial label.
 - No other threshold is reported as the result. The threshold sweep that the summary prints is labelled as
   exploratory.

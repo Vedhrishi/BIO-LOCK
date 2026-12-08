@@ -91,6 +91,38 @@ class TrialReportTests(H.TempDirCase, unittest.TestCase):
         self.assertIn('never overwritten', text)
         self.assertEqual(H.read_bytes(os.path.join(self.out, 'MANIFEST.json')), before)
 
+    def test_one_log_per_participant_is_kept_and_pooled(self):
+        self.log(n_genuine=3, n_impostor=2)
+        csv2 = os.path.join(self.tmp, 'drive2', 'attempts.csv')
+        self.csv, first = csv2, self.csv
+        self.log(n_genuine=1, n_impostor=1)
+        buf = io.StringIO()
+        argv = ['trial_report.py', '--csv', f'P1={first}', f'P2={csv2}', '--out', self.out]
+        with mock.patch.object(sys, 'argv', argv), redirect_stdout(buf):
+            self.assertEqual(TR.main(), 0)
+        with open(os.path.join(self.out, 'MANIFEST.json'), encoding='utf-8') as f:
+            man = json.load(f)
+        self.assertEqual(sorted(man['sha256']), ['REPORT.md', 'attempts.csv', 'attempts_P1.csv', 'attempts_P2.csv',
+                                                 'summary.json', 'summary.txt'])
+        self.assertEqual(H.read_bytes(os.path.join(self.out, 'attempts_P1.csv')), H.read_bytes(first))
+        self.assertEqual(H.read_bytes(os.path.join(self.out, 'attempts_P2.csv')), H.read_bytes(csv2))
+        self.assertEqual(man['trials'], 7)
+        pooled = M.load_attempts(os.path.join(self.out, 'attempts.csv'))
+        self.assertEqual([r['participant'] for r in pooled], ['P1'] * 6 + ['P2'] * 3)   # unlabelled rows kept too
+        with open(os.path.join(self.out, 'summary.txt'), encoding='utf-8') as f:
+            summary = f.read()
+        self.assertIn('By enrolled participant', summary)
+        self.assertIn('Accepted per trial label, by enrolled participant', summary)
+        with open(os.path.join(self.out, 'REPORT.md'), encoding='utf-8') as f:
+            self.assertIn('enrolled participants (one log each): P1, P2', f.read())
+
+    def test_several_logs_need_distinct_codes(self):
+        self.log()
+        for bad in ([self.csv, self.csv], [f'P1={self.csv}', f'P1={self.csv}'], [f'P 1={self.csv}']):
+            with self.assertRaises(ValueError):
+                TR.parse_logs(bad)
+        self.assertEqual(TR.parse_logs([self.csv]), [('', self.csv)])
+
     def test_a_log_without_labelled_trials_gives_no_folder(self):
         log = M.MetricsLogger(self.csv)
         log.log_result(result('accept'), H.fast_cfg(), matcher='sface', threshold=55.0)

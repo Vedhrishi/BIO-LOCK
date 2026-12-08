@@ -126,6 +126,16 @@ threshold; otherwise leave it recording, or choose `antispoof_max` from your own
 python experiments/trial_report.py --participants 6 --camera "model" --place "room, lighting"
 ```
 
+When each enrolled participant has their own drive (and so their own log, `logs/attempts.csv` in the folder
+that holds the program on that drive), give every log with a code:
+
+```bash
+python experiments/trial_report.py --csv P1=E:/BioLock_Fast/logs/attempts.csv P2=F:/BioLock_Fast/logs/attempts.csv ...
+```
+
+The logs are copied unedited as `attempts_P1.csv`, ...; the tables are computed from their concatenation
+(`attempts.csv`, with a `participant` column) and include the rates per participant and per camera.
+
 This copies the log, the summary and a report into `evidence/live_trials/<date>/` together with a manifest
 holding the SHA-256 of each file, so the tables can be traced to the log and the log can be shown to be
 unaltered. The report lists what the log lacks compared with the numbers of section 4 (too few trials of a kind,

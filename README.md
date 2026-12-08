@@ -142,7 +142,7 @@ have to be confirmed by those trials.
 python -m unittest discover -s tests -t .
 ```
 
-<!-- tests:start -->200 tests.<!-- tests:end --> They use drawn faces and fake cameras, so they run without a webcam, a dataset or a network connection.
+<!-- tests:start -->202 tests.<!-- tests:end --> They use drawn faces and fake cameras, so they run without a webcam, a dataset or a network connection.
 They check that the software behaves as described, not how well it recognises people.
 
 ## What the encryption protects, and what it does not
