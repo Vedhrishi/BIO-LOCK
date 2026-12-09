@@ -6,7 +6,8 @@ Face-recognition lock for **external drives** (USB flash drives, external SSD/HD
 the drive and keeps a `SecureVault` folder **encrypted** while the drive is locked. It opens the folder only after
 the enrolled face has passed three liveness steps and a face match. Windows desktop app: Python, OpenCV, Tkinter.
 
-Author: Pasupuleti Vedh Rishi
+Authors: Ejjigani Sai Karthik, Gatta Tejasree, Pasupuleti Vedh Rishi
+(CMR Technical Campus, Department of CSE · CSE-E · R-22)
 
 ## How it works
 
